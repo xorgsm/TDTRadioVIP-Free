@@ -47,7 +47,7 @@ def test_guide_section_switches_stack_page(make_window):
     win = make_window()
     win.nav_group.button(NAV_GUIDE).click()
     QApplication.processEvents()
-    assert win.stack.currentIndex() == NAV_GUIDE
+    assert win.stack.currentWidget() is win.nav_pages[NAV_GUIDE]
     assert win.stack.currentWidget() is win.guide_page
     assert win.guide_view.parent() is win.guide_page
     assert win.guide_detail.parent() is win.guide_page
@@ -74,7 +74,7 @@ def test_open_dialog_navigates_to_guide(make_window, monkeypatch):
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: pytest.fail("sin diálogo"))
     win.epg.open_dialog()
     assert win.nav_group.button(NAV_GUIDE).isChecked()
-    assert win.stack.currentIndex() == NAV_GUIDE
+    assert win.stack.currentWidget() is win.nav_pages[NAV_GUIDE]
 
 
 def test_guide_hidden_catalog_toolbar_controls(make_window):
@@ -98,7 +98,7 @@ def test_tune_from_guide_selects_tv_section(make_window, monkeypatch):
     win.guide_detail.tune_requested.emit("la1.es")
     QApplication.processEvents()
     assert played and played[0][1] == "La 1"
-    assert win.stack.currentIndex() == NAV_TV
+    assert win.stack.currentWidget() is win.nav_pages[NAV_TV]
     assert win.nav_group.button(NAV_TV).isChecked()
 
 

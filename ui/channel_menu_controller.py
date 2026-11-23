@@ -174,7 +174,7 @@ class ChannelMenuController:
 
         win.favorites = fav_store.set_favorite_folder(data["type"], data["name"], nueva_carpeta)
         win.lists.refresh_favorites_tab()
-        if win.stack.currentWidget() is win.fav_list:
+        if win.stack.currentWidget() is win.my_list_page and win.my_list_page.active_widget() is win.fav_list:
             win.lists.refresh_folder_filter()
 
     def _toggle_favorite_for(self, data: dict):

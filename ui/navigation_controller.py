@@ -14,7 +14,8 @@ from PySide6.QtWidgets import QGraphicsOpacityEffect, QWidget
 
 from core import config as cfg
 from ui.nav_sections import (
-    NAV_DOWNLOAD, NAV_FAV, NAV_GUIDE, NAV_HOME, NAV_RADIO, NAV_TV, SECTION_TITLES,
+    NAV_DOWNLOAD, NAV_FAV, NAV_GUIDE, NAV_HOME, NAV_RADIO, NAV_RECORDINGS, NAV_TV,
+    SECTION_TITLES,
     SECTION_VARIANTS,
 )
 from ui.visual import set_variant
@@ -53,7 +54,7 @@ class NavigationController:
             cfg.save_settings(win.settings)
 
         win._current_nav_id = nav_id
-        win.stack.setCurrentIndex(nav_id)
+        win.stack.setCurrentWidget(win.nav_pages[nav_id])
         win.section_title.setText(SECTION_TITLES[nav_id])
         # En Inicio el bloque de portada ya hace de título.
         win.section_title.setVisible(nav_id != NAV_HOME)
@@ -66,7 +67,8 @@ class NavigationController:
         # group_filter ya no se usa para TV -- lo sustituye groups_sidebar
         # (panel lateral con contador por grupo). Sigue siendo el filtro de
         # carpeta en Favoritos.
-        win.group_filter.setVisible(nav_id == NAV_FAV)
+        on_favorites_tab = nav_id == NAV_FAV and win.my_list_page.tab() == "favorites"
+        win.group_filter.setVisible(on_favorites_tab)
         win.groups_sidebar.setVisible(nav_id == NAV_TV)
         win.catalog_sort.setVisible(nav_id in (NAV_TV, NAV_RADIO))
         win.health_filter.setVisible(nav_id in (NAV_TV, NAV_RADIO))
@@ -77,7 +79,10 @@ class NavigationController:
             win.catalog_sort.setCurrentIndex(max(0, win.catalog_sort.findData(sort_key)))
             win.catalog_sort.blockSignals(False)
         elif nav_id == NAV_FAV:
-            win.lists.refresh_folder_filter()
+            if on_favorites_tab:
+                win.lists.refresh_folder_filter()
+            elif win.my_list_page.tab() == "custom":
+                win.lists.refresh_custom_tab_if_stale()
         elif nav_id == NAV_RADIO:
             sort_key = win.settings.get("catalog_sort_radio", "source")
             win.catalog_sort.blockSignals(True)
@@ -85,7 +90,7 @@ class NavigationController:
             win.catalog_sort.blockSignals(False)
         elif nav_id == NAV_HOME:
             win.home.refresh_home_page()
-        win.search_box.setVisible(nav_id not in (NAV_DOWNLOAD, NAV_HOME, NAV_GUIDE))
+        win.search_box.setVisible(nav_id not in (NAV_DOWNLOAD, NAV_HOME, NAV_GUIDE, NAV_RECORDINGS))
         if nav_id in (NAV_TV, NAV_RADIO):
             kind = "tv" if nav_id == NAV_TV else "radio"
             state = (win.settings.get("catalog_filters") or {}).get(kind, {})
@@ -111,14 +116,16 @@ class NavigationController:
             win.guide_view.set_favorites(
                 f.get("name", "") for f in win.favorites if f.get("type") == "tv"
             )
-        if nav_id not in (NAV_DOWNLOAD, NAV_HOME, NAV_GUIDE):
+        if nav_id == NAV_RECORDINGS:
+            win.recordings_page.reload_visible()
+        if nav_id not in (NAV_DOWNLOAD, NAV_HOME, NAV_GUIDE, NAV_RECORDINGS):
             win.lists.filter_current_list()
         if nav_id == NAV_TV:
             win.lists.load_visible_logos(win.tv_list)
         elif nav_id == NAV_RADIO:
             win.lists.load_visible_logos(win.radio_list)
         elif nav_id == NAV_FAV:
-            win.lists.load_visible_logos(win.fav_list)
+            win.lists.load_visible_logos(win.my_list_page.active_widget())
         self.animate_page(win.stack.currentWidget())
 
     def animate_page(self, widget: QWidget):

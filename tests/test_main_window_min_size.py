@@ -9,7 +9,7 @@ botones más bajos que los reales y un raíl que no cabe parece que sí cabe.
 La fixture make_window vive en tests/conftest.py.
 """
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 
 @pytest.fixture
@@ -88,7 +88,7 @@ def test_window_is_usable_at_860x580(styled_window):
 
 
 def test_activated_window_is_usable_at_860x580_with_vpn_card(styled_window):
-    """La edición activada es la más alta: siete secciones y la tarjeta de VPN."""
+    """La edición activada es la más alta: ocho secciones y la tarjeta de VPN."""
     pytest.importorskip("core.caster")
     win = styled_window(860, 580, es_version_free=False, activated=True)
     assert len([b for b in win.nav_group.buttons() if b.isVisible()]) == 7
@@ -155,3 +155,110 @@ def test_leaving_pip_restores_the_startup_minimums(make_window, monkeypatch):
     QApplication.processEvents()
     assert (win.minimumWidth(), win.minimumHeight()) == startup_min
     assert win.content_widget.minimumWidth() == startup_content
+
+
+# ---------------------------------------------------------------------------
+# Fase 4: Inicio «Ahora y después», Mi lista y Grabaciones a 860 × 580.
+# ---------------------------------------------------------------------------
+
+def _licensed_kwargs(licensed):
+    if not licensed:
+        return {}
+    pytest.importorskip("core.caster")
+    return {"es_version_free": False, "activated": True}
+
+
+def _assert_page_children_visible(win, page):
+    """Cada widget importante de la página (botones, etiquetas, pestañas,
+    listas, campos) se ve entero; los que viven dentro de un área
+    desplazable solo deben caber a lo ancho (a lo alto se desplazan)."""
+    from PySide6.QtWidgets import (
+        QAbstractButton, QAbstractItemView, QLabel, QLineEdit, QScrollArea, QTabBar,
+    )
+
+    assert page.isVisible()
+    _assert_inside_window(win, page)
+    important = (QAbstractButton, QLabel, QLineEdit, QTabBar, QAbstractItemView)
+    checked = 0
+    for child in page.findChildren(QWidget):
+        if not isinstance(child, important) or not child.isVisibleTo(page):
+            continue
+        if child.width() <= 0 or child.height() <= 0:
+            continue
+        # La propia página de Inicio es un área desplazable.
+        in_scroll = isinstance(page, QScrollArea)
+        parent = child.parentWidget()
+        while parent is not None and parent is not page and not in_scroll:
+            if isinstance(parent, QScrollArea):
+                in_scroll = True
+                break
+            parent = parent.parentWidget()
+        region = child.visibleRegion().boundingRect()
+        label = (type(child).__name__, child.objectName(), child.toolTip())
+        if in_scroll:
+            assert region.isEmpty() or region.width() == child.width(), label
+        else:
+            assert region.size() == child.size(), label
+            assert win.rect().contains(_rect_in_window(child)), label
+        checked += 1
+    assert checked > 0
+
+
+def _open_section(win, nav_id):
+    win.nav_group.button(nav_id).click()
+    QApplication.processEvents()
+    assert win.stack.currentWidget() is win.nav_pages[nav_id]
+    return win.nav_pages[nav_id]
+
+
+@pytest.mark.parametrize("licensed", [False, True])
+def test_phase4_sections_fit_at_860x580(styled_window, licensed):
+    from ui.nav_sections import NAV_HOME, NAV_LIST, NAV_RECORDINGS
+
+    win = styled_window(860, 580, **_licensed_kwargs(licensed))
+    # El raíl, con las entradas nuevas, sigue cabiendo en cada sección.
+    for nav_id in (NAV_HOME, NAV_LIST, NAV_RECORDINGS):
+        page = _open_section(win, nav_id)
+        _assert_window_usable(win)
+        _assert_page_children_visible(win, page)
+    # El saludo de Inicio se ve entero sin desplazar y el primer carrusel
+    # asoma. La altura de la tarjeta «Ahora en antena» (252) queda aparcada:
+    # se juzga con la app real, no aquí.
+    _open_section(win, NAV_HOME)
+    greeting = win.home_greeting.visibleRegion().boundingRect()
+    assert greeting.size() == win.home_greeting.size()
+    assert not win.home_recent_carousel.visibleRegion().isEmpty()
+    # Historial ya no tiene botón propio en el raíl.
+    assert len([b for b in win.nav_group.buttons() if b.isVisible()]) == (7 if licensed else 6)
+
+
+@pytest.mark.parametrize("licensed", [False, True])
+def test_my_list_tabs_fit_at_860x580(styled_window, licensed):
+    from ui.my_list_page import TABS
+    from ui.nav_sections import NAV_LIST
+
+    win = styled_window(860, 580, **_licensed_kwargs(licensed))
+    page = _open_section(win, NAV_LIST)
+    for tab in TABS:
+        page.set_tab(tab)
+        QApplication.processEvents()
+        assert page.tab() == tab
+        _assert_page_children_visible(win, page)
+        active = page.active_widget()
+        assert active.isVisible()
+        _assert_inside_window(win, active)
+
+
+@pytest.mark.parametrize("licensed", [False, True])
+def test_recordings_tabs_fit_at_860x580(styled_window, licensed):
+    from ui.nav_sections import NAV_RECORDINGS
+    from ui.recordings_page import TABS
+
+    win = styled_window(860, 580, **_licensed_kwargs(licensed))
+    page = _open_section(win, NAV_RECORDINGS)
+    for tab in TABS:
+        page.set_tab(tab)
+        QApplication.processEvents()
+        assert page.tab() == tab
+        _assert_page_children_visible(win, page)
+        _assert_inside_window(win, page.panel(tab))

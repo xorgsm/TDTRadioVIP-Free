@@ -4,7 +4,7 @@ from datetime import datetime
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-    QPushButton, QVBoxLayout,
+    QPushButton, QVBoxLayout, QWidget,
 )
 
 from core import recording_schedule
@@ -18,17 +18,18 @@ def _format_xmltv(value: str) -> str:
         return value or "Hora desconocida"
 
 
-class ScheduledRecordingsDialog(QDialog):
-    def __init__(self, parent=None, cancel_scheduled=recording_schedule.remove_scheduled):
+class ScheduledRecordingsPanel(QWidget):
+    """Lista de próximas grabaciones; reutilizable fuera del diálogo."""
+
+    def __init__(self, cancel_scheduled=recording_schedule.remove_scheduled, parent=None):
         super().__init__(parent)
-        # Quien abre el diálogo pasa la cancelación que además detiene una
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        # Quien aloja el panel pasa la cancelación que además detiene una
         # grabación en curso (TrayReminderController.cancel_scheduled).
         self._cancel_scheduled = cancel_scheduled
-        set_surface(self, "dialog")
-        self.setWindowTitle("Centro de grabaciones programadas")
-        self.setMinimumSize(620, 420)
 
         root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
         title = QLabel("Próximas grabaciones")
         title.setObjectName("dialogTitle")
         root.addWidget(title)
@@ -44,20 +45,16 @@ class ScheduledRecordingsDialog(QDialog):
 
         actions = QHBoxLayout()
         refresh = QPushButton("Actualizar")
-        refresh.clicked.connect(self._reload)
+        refresh.clicked.connect(self.reload)
         actions.addWidget(refresh)
         self.cancel_btn = QPushButton("Cancelar seleccionada")
         self.cancel_btn.clicked.connect(self._cancel_selected)
         actions.addWidget(self.cancel_btn)
         actions.addStretch(1)
         root.addLayout(actions)
+        self.reload()
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Close)
-        buttons.rejected.connect(self.accept)
-        root.addWidget(buttons)
-        self._reload()
-
-    def _reload(self):
+    def reload(self) -> None:
         self.list_widget.clear()
         status_labels = {"pending": "Pendiente", "recording": "Grabando", "error": "Fallida"}
         records = sorted(recording_schedule.load_scheduled(), key=lambda rec: rec.start)
@@ -81,4 +78,29 @@ class ScheduledRecordingsDialog(QDialog):
         if not identity:
             return
         self._cancel_scheduled(*identity)
-        self._reload()
+        self.reload()
+
+
+class ScheduledRecordingsDialog(QDialog):
+    def __init__(self, parent=None, cancel_scheduled=recording_schedule.remove_scheduled):
+        super().__init__(parent)
+        set_surface(self, "dialog")
+        self.setWindowTitle("Centro de grabaciones programadas")
+        self.setMinimumSize(620, 420)
+
+        root = QVBoxLayout(self)
+        self.panel = ScheduledRecordingsPanel(cancel_scheduled, self)
+        root.addWidget(self.panel, 1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(self.accept)
+        root.addWidget(buttons)
+
+        self.list_widget = self.panel.list_widget
+        self.cancel_btn = self.panel.cancel_btn
+
+    def _reload(self):
+        self.panel.reload()
+
+    def _cancel_selected(self):
+        self.panel._cancel_selected()

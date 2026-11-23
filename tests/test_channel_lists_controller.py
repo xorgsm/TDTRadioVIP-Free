@@ -736,3 +736,25 @@ def test_rows_beyond_the_logo_limit_release_their_pixmap(ctrl, win, monkeypatch)
     assert [e.get(ROLE_LOGO) for e in entradas] == [None, None, "pixmap-2", "pixmap-3", "pixmap-4"]
     assert not entradas[0].get(ROLE_LOGO_REQUESTED)
     assert entradas[4][ROLE_LOGO_REQUESTED] is True
+
+
+# --------------------------------------------------------------------------
+# Pestaña «Personalizados» de Mi lista
+# --------------------------------------------------------------------------
+
+def test_refresh_custom_tab_lists_tv_then_radio_and_marks_favorites(ctrl, win, monkeypatch):
+    win.custom_list = QListWidget()
+    monkeypatch.setattr(clm, "tv_channels", SimpleNamespace(
+        load_custom_channels=lambda: [_channel("Mi canal", group="Casa", tvg_id="mc")]))
+    monkeypatch.setattr(clm, "radio_stations", SimpleNamespace(
+        load_custom_stations=lambda: [_station("Mi radio", tags="Pop")]))
+    win.favorites = [{"type": "radio", "name": "Mi radio"}]
+
+    ctrl.refresh_custom_tab()
+
+    assert _visible_names(win.custom_list) == ["Mi canal", "Mi radio"]
+    first, second = (win.custom_list.item(r) for r in range(2))
+    assert first.data(ROLE_DATA)["tvg_id"] == "mc" and first.data(ROLE_CUSTOM) is True
+    assert first.data(ROLE_FAV) is False and second.data(ROLE_FAV) is True
+    assert second.data(ROLE_DATA)["logo"] == "https://ico/Mi radio"
+    win.custom_list.deleteLater()

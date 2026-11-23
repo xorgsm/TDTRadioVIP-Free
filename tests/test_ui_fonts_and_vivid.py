@@ -98,8 +98,8 @@ def test_each_section_tab_becomes_a_block_of_its_own_color(theme):
 
 
 def test_section_variants_and_colors_match_the_style_idents():
-    # list, record y tools están definidos pero aún sin sección.
-    assert set(SECTION_VARIANTS.values()) == set(SECTION_IDENTS) - {"list", "record", "tools"}
+    # list y tools están definidos pero aún sin sección.
+    assert set(SECTION_VARIANTS.values()) == set(SECTION_IDENTS) - {"list", "tools"}
     # set_variant descarta en silencio las variantes que no conoce.
     assert set(SECTION_IDENTS) <= VALID_VARIANTS
     for nav_id, variant in SECTION_VARIANTS.items():

@@ -21,10 +21,11 @@ from core import channels as tv_channels
 from core import favorites as fav_store
 from core.playlist_export import export_m3u
 from core import radio as radio_stations
-from ui.dialogs import AddEntryDialog, AddPublicTvListDialog, ExportPlaylistDialog, ImportPlaylistDialog, ManageChannelsDialog, M3UEditorDialog, RecordingsLibraryDialog
+from ui.dialogs import AddEntryDialog, AddPublicTvListDialog, ExportPlaylistDialog, ImportPlaylistDialog, ManageChannelsDialog, M3UEditorDialog
 from ui.fetch_worker import FetchWorker
 from ui.toast import show_toast
 from ui.modal import run_modal
+from ui.recordings_page import select_recordings_tab
 
 
 class LibraryController:
@@ -34,8 +35,8 @@ class LibraryController:
         self.win = window
 
     def open_recordings_library(self):
-        """Abre la biblioteca local usando la carpeta configurada actualmente."""
-        run_modal(RecordingsLibraryDialog(self.win.recordings_dir, self.win))
+        """Abre la sección Grabaciones en la biblioteca local."""
+        select_recordings_tab(self.win, "library")
 
     def open_m3u_editor(self):
         """Abre el editor visual de listas personales M3U."""

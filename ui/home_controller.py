@@ -100,7 +100,7 @@ class HomeController:
         self.refresh_home_health()
 
         win.home_recent_carousel.set_entries(win.history[:12])
-        win.home_on_air_carousel.set_entries(win.epg.now_on_air_entries())
+        win.home_on_air_carousel.set_entries(win.epg.now_next_entries())
         win.home_recommended_carousel.set_entries(self._compute_recommendations())
         win.home_fav_carousel.set_entries(win.favorites[:5])
 

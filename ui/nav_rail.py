@@ -21,8 +21,9 @@ from PySide6.QtWidgets import (
 from ui import icons as app_icons
 from ui import palette
 from ui.more_menu import build_global_search_button, build_more_menu_button
+from ui.my_list_page import select_my_list_tab
 from ui.nav_sections import (
-    NAV_DOWNLOAD, NAV_FAV, NAV_GUIDE, NAV_HIST, NAV_HOME, NAV_RADIO, NAV_TV,
+    NAV_DOWNLOAD, NAV_FAV, NAV_GUIDE, NAV_HOME, NAV_RADIO, NAV_RECORDINGS, NAV_TV,
     SECTION_COLORS, SECTION_VARIANTS,
 )
 from ui.style.colors import readable_on_surface
@@ -255,7 +256,7 @@ def build_nav_rail(win) -> NavRail:
         NAV_RADIO: (app_icons.icon_radio, readable_on_surface(SECTION_COLORS[NAV_RADIO])),
         NAV_GUIDE: (app_icons.icon_guide, readable_on_surface(SECTION_COLORS[NAV_GUIDE])),
         NAV_FAV: (app_icons.icon_favorite, readable_on_surface(SECTION_COLORS[NAV_FAV])),
-        NAV_HIST: (app_icons.icon_history, readable_on_surface(SECTION_COLORS[NAV_HIST])),
+        NAV_RECORDINGS: (app_icons.icon_record, readable_on_surface(SECTION_COLORS[NAV_RECORDINGS])),
         NAV_DOWNLOAD: (app_icons.icon_download, readable_on_surface(SECTION_COLORS[NAV_DOWNLOAD])),
     }
     nav_defs = [
@@ -263,8 +264,8 @@ def build_nav_rail(win) -> NavRail:
         (NAV_TV, "Televisión"),
         (NAV_RADIO, "Radio"),
         (NAV_GUIDE, "Guía"),
-        (NAV_FAV, "Favoritos"),
-        (NAV_HIST, "Historial"),
+        (NAV_FAV, "Mi lista"),
+        (NAV_RECORDINGS, "Grabaciones"),
     ]
     # Nunca se construye en la versión free: no hay ui.download_panel que lo
     # respalde, así que ni siquiera puede activarse en tiempo de ejecución.
@@ -386,7 +387,7 @@ def open_favorites_folder(win, folder) -> None:
     pinchar una "playlist". folder=None significa "todos los favoritos,
     sin filtrar por carpeta".
     """
-    win.nav_group.button(NAV_FAV).click()
+    select_my_list_tab(win, "favorites")
     if folder:
         idx = win.group_filter.findText(folder)
         if idx >= 0:

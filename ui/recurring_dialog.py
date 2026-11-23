@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt, QTime
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSpinBox,
-    QTimeEdit, QVBoxLayout,
+    QTimeEdit, QVBoxLayout, QWidget,
 )
 
 from core import recurring_recordings as recurring
@@ -95,18 +95,16 @@ class _NuevaReglaDialog(QDialog):
         self.accept()
 
 
-class RecurringRecordingsDialog(QDialog):
+class RecurringRecordingsPanel(QWidget):
     """Lista las reglas existentes, con botones para añadir/eliminar."""
 
-    def __init__(self, parent, canales):
+    def __init__(self, canales, parent=None):
         super().__init__(parent)
-        set_surface(self, "dialog")
-        self.setWindowTitle("Grabaciones recurrentes")
-        self.setMinimumWidth(440)
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self._canales = canales
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 18, 20, 18)
+        root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(12)
 
         subtitle = QLabel(
@@ -131,14 +129,9 @@ class RecurringRecordingsDialog(QDialog):
         botones_row.addStretch(1)
         root.addLayout(botones_row)
 
-        close_buttons = QDialogButtonBox(QDialogButtonBox.Close)
-        close_buttons.rejected.connect(self.accept)
-        close_buttons.accepted.connect(self.accept)
-        root.addWidget(close_buttons)
+        self.reload()
 
-        self._reload()
-
-    def _reload(self):
+    def reload(self) -> None:
         self.list_widget.blockSignals(True)
         self.list_widget.clear()
         for rule in recurring.load_rules():
@@ -161,11 +154,37 @@ class RecurringRecordingsDialog(QDialog):
         dialog = _NuevaReglaDialog(self, self._canales)
         if dialog.exec() == QDialog.Accepted and dialog.result_rule:
             recurring.add_rule(**dialog.result_rule)
-            self._reload()
+            self.reload()
 
     def _on_remove(self):
         item = self.list_widget.currentItem()
         if item is None:
             return
         recurring.remove_rule(item.data(Qt.UserRole))
-        self._reload()
+        self.reload()
+
+
+class RecurringRecordingsDialog(QDialog):
+    """Lista las reglas existentes, con botones para añadir/eliminar."""
+
+    def __init__(self, parent, canales):
+        super().__init__(parent)
+        set_surface(self, "dialog")
+        self.setWindowTitle("Grabaciones recurrentes")
+        self.setMinimumWidth(440)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 18, 20, 18)
+        root.setSpacing(12)
+        self.panel = RecurringRecordingsPanel(canales, self)
+        root.addWidget(self.panel, stretch=1)
+
+        close_buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        close_buttons.rejected.connect(self.accept)
+        close_buttons.accepted.connect(self.accept)
+        root.addWidget(close_buttons)
+
+        self.list_widget = self.panel.list_widget
+
+    def _reload(self):
+        self.panel.reload()

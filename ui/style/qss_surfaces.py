@@ -402,6 +402,16 @@ QFrame#carouselCard QLabel { background: transparent; }
 QLabel#carouselLogo { background-color: $video; border-radius: 10px; }
 QLabel#carouselName { color: $text; font-size: 9.5pt; font-weight: 700; }
 QLabel#carouselMeta { color: $text2; font-size: 8pt; }
+QLabel#carouselNext { color: $dim; font-size: 8pt; }
+QProgressBar#carouselProgress {
+    background-color: $bg_hover;
+    border: none;
+    border-radius: 2px;
+}
+QProgressBar#carouselProgress::chunk {
+    background-color: $accent;
+    border-radius: 2px;
+}
 QLabel#carouselEmpty { color: $dim; font-size: 9pt; padding: 8px; }
 
 /* ---------- Paneles laterales ---------- */

@@ -47,7 +47,7 @@ def test_rail_paints_its_panel_background(app):
     host_layout.addWidget(rail)
     app.setStyleSheet(build_style() + "\nQWidget#railHost { background-color: #ff0000; }")
     try:
-        host.resize(RAIL_WIDTH, 600)
+        host.resize(RAIL_WIDTH, 700)
         host.show()
         app.processEvents()
         img = host.grab().toImage()
@@ -92,7 +92,7 @@ def test_nav_rail_is_vertical_with_fixed_width(app):
     assert (RAIL_WIDTH, RAIL_COMPACT_WIDTH, RAIL_COMPACT_BELOW) == (208, 64, 1000)
 
 
-def test_nav_rail_builds_six_sections_for_activated_vip(app):
+def test_nav_rail_builds_seven_sections_for_activated_vip(app):
     win = _make_win(es_version_free=False, activated=True)
     bar = build_nav_rail(win)  # noqa: F841 -- kept alive so Qt doesn't GC its child buttons
     assert len(win.nav_group.buttons()) == 7
@@ -384,3 +384,52 @@ def test_very_short_rail_scrolls_the_sections_and_keeps_the_footer(app, app_font
     finally:
         app.setStyleSheet("")
         bar.hide()
+
+
+def test_every_rail_section_shows_its_registered_page(make_window):
+    from ui.nav_sections import (
+        NAV_DOWNLOAD, NAV_GUIDE, NAV_HOME, NAV_LIST, NAV_RADIO, NAV_RECORDINGS,
+    )
+
+    win = make_window()
+    assert NAV_LIST == NAV_FAV and NAV_RECORDINGS == 7
+    for nav_id in (NAV_HOME, NAV_TV, NAV_RADIO, NAV_FAV, NAV_GUIDE):
+        win.nav_group.button(nav_id).click()
+        QApplication.processEvents()
+        assert win.stack.currentWidget() is win.nav_pages[nav_id], nav_id
+    # En Free no existe la sección Descargas, pero Guía sigue funcionando.
+    assert NAV_DOWNLOAD not in win.nav_pages
+    win.nav_group.button(NAV_GUIDE).click()
+    assert win.stack.currentWidget() is win.nav_pages[NAV_GUIDE]
+
+
+def _move_page_to_front(win, nav_id):
+    page = win.nav_pages[nav_id]
+    win.stack.removeWidget(page)
+    win.stack.insertWidget(0, page)
+    assert win.stack.indexOf(page) == 0 != nav_id
+
+
+def test_navigation_does_not_depend_on_the_page_index(make_window):
+    from ui.nav_sections import NAV_GUIDE
+
+    win = make_window()
+    for nav_id in (NAV_TV, NAV_GUIDE):
+        _move_page_to_front(win, nav_id)
+        win.nav_group.button(NAV_HOME).click()
+        win.nav_group.button(nav_id).click()
+        QApplication.processEvents()
+        assert win.stack.currentWidget() is win.nav_pages[nav_id], nav_id
+
+
+def test_downloads_navigation_does_not_depend_on_the_page_index(make_window):
+    pytest.importorskip("core.caster")
+    from ui.nav_sections import NAV_DOWNLOAD, NAV_HOME
+
+    win = make_window(es_version_free=False, activated=True)
+    assert NAV_DOWNLOAD in win.nav_pages
+    _move_page_to_front(win, NAV_DOWNLOAD)
+    win.nav_group.button(NAV_HOME).click()
+    win.nav_group.button(NAV_DOWNLOAD).click()
+    QApplication.processEvents()
+    assert win.stack.currentWidget() is win.nav_pages[NAV_DOWNLOAD]

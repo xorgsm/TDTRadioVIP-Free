@@ -23,7 +23,8 @@ from collections import defaultdict, deque
 from PySide6.QtCore import Qt
 from shiboken6 import isValid
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QProgressBar, QScrollArea, QSizePolicy, QVBoxLayout,
+    QWidget,
 )
 
 from ui import palette
@@ -34,6 +35,9 @@ from ui.visual import plain_label, set_visual_state
 
 CARD_WIDTH = 128
 CARD_LOGO_SIZE = 96
+CAROUSEL_HEIGHT = 214
+CAROUSEL_NOW_NEXT_HEIGHT = 252  # + línea «Después» y barra de progreso
+_PROGRESS_STEPS = 1000
 
 _PRESET_VALUES = list(ACCENT_PRESETS.values())
 
@@ -77,6 +81,7 @@ class CarouselCard(QFrame):
     def __init__(self, entry: dict, on_activate: Callable[[dict], None], logo_loader=None):
         super().__init__()
         self.setObjectName("carouselCard")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         is_tv = entry.get("type") == "tv"
         self.setFixedWidth(CARD_WIDTH)
         self.setStyleSheet(_card_stylesheet(entry.get("name", "")))
@@ -121,10 +126,37 @@ class CarouselCard(QFrame):
         kind_label.setFixedHeight(28)
         layout.addWidget(kind_label)
 
+        # «Ahora y después» (Inicio): línea del programa siguiente y barra de
+        # progreso del actual; ocultas en tarjetas sin datos de guía.
+        self.next_label = plain_label("")
+        self.next_label.setObjectName("carouselNext")
+        self.next_label.setAlignment(Qt.AlignHCenter)
+        self.next_label.setFixedHeight(16)
+        layout.addWidget(self.next_label)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setObjectName("carouselProgress")
+        self.progress_bar.setRange(0, _PROGRESS_STEPS)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(4)
+        layout.addWidget(self.progress_bar)
+        self._apply_now_next(entry)
+
         logo_url = entry.get("logo", "")
         self._logo_loader = logo_loader
         if logo_url and logo_loader is not None:
             self._load_logo(logo_url)
+
+    def _apply_now_next(self, entry):
+        has_progress = "progress" in entry
+        upcoming = entry.get("next")
+        title = getattr(upcoming, "title", "") if upcoming is not None else ""
+        self.next_label.setText(f"Después: {title}" if title else "")
+        self.next_label.setToolTip(self.next_label.text())
+        self.next_label.setVisible(bool(title))
+        self.progress_bar.setVisible(has_progress)
+        if has_progress:
+            fraction = max(0.0, min(1.0, float(entry.get("progress") or 0.0)))
+            self.progress_bar.setValue(round(fraction * _PROGRESS_STEPS))
 
     def _load_logo(self, url):
         token = self._logo_token
@@ -150,6 +182,7 @@ class CarouselCard(QFrame):
         self.setToolTip(name)
         is_tv = entry.get("type") == "tv"
         self.kind_label.setText(entry.get("subtitle") or ("TV en directo" if is_tv else "Radio online"))
+        self._apply_now_next(entry)
         if old_logo != entry.get("logo", ""):
             self._logo_token += 1
             builder = icon_tv if is_tv else icon_radio
@@ -180,6 +213,7 @@ class Carousel(QWidget):
         on_activate: Callable[[dict], None],
         logo_loader=None,
         empty_text: str = "Nada que mostrar todavía.",
+        height: int = CAROUSEL_HEIGHT,
     ):
         super().__init__()
         self._on_activate = on_activate
@@ -195,7 +229,7 @@ class Carousel(QWidget):
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setFixedHeight(214)
+        self.scroll.setFixedHeight(height)
 
         self._inner = QWidget()
         self._row = QHBoxLayout(self._inner)

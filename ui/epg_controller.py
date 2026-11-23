@@ -10,9 +10,11 @@ porqué del patrón (estado en MainWindow, comportamiento aquí).
 Coder By X@R
 """
 
+from datetime import datetime
+
 from core import epg as epg_module
 from ui.fetch_worker import FetchWorker
-from ui.nav_sections import NAV_GUIDE, NAV_TV
+from ui.nav_sections import NAV_GUIDE, NAV_HOME, NAV_TV
 
 
 class EpgController:
@@ -96,6 +98,11 @@ class EpgController:
         # catálogos grandes.
         if win.tv_channels_data:
             win.lists.update_epg_subtitles()
+        # Inicio guarda una instantánea de «ahora y después» al entrar: si la
+        # guía llega con Inicio a la vista, se refresca solo esa fila (sin
+        # red; solo si la página ya está construida).
+        if getattr(win, "_current_nav_id", None) == NAV_HOME and hasattr(win, "home_on_air_carousel"):
+            win.home_on_air_carousel.set_entries(win.epg.now_next_entries())
 
     def open_dialog(self):
         """La guía ya no es un diálogo: activa la sección «Guía» del raíl."""
@@ -127,6 +134,49 @@ class EpgController:
                 "type": "tv", "name": ch.name, "url": ch.url,
                 "logo": ch.logo, "tvg_id": ch.tvg_id,
                 "subtitle": current.title,
+            })
+            if len(entradas) >= limit:
+                break
+        return entradas
+
+    @staticmethod
+    def _progress(programme) -> float:
+        """Fracción [0, 1] transcurrida del programa; 0.0 si las fechas no valen."""
+        if programme is None:
+            return 0.0
+        start = getattr(programme, "_start_dt", None)
+        stop = getattr(programme, "_stop_dt", None)
+        if start is None or stop is None:
+            start = epg_module.parse_xmltv_time(programme.start)
+            stop = epg_module.parse_xmltv_time(programme.stop)
+        if start is None or stop is None or stop <= start:
+            return 0.0
+        fraccion = (datetime.now() - start) / (stop - start)
+        return max(0.0, min(1.0, fraccion))
+
+    def now_next_entries(self, limit: int = 12) -> list:
+        """
+        Para «Ahora y después» de Inicio: por cada canal con programa en
+        curso, los campos de reproducción de now_on_air_entries más
+        ``current``, ``next`` (programa o None) y ``progress`` en [0, 1].
+        Sin red: usa la guía ya cargada en win.epg_guide.
+        """
+        win = self.win
+        if limit <= 0 or not win.epg_guide:
+            return []
+        entradas = []
+        for ch in win.tv_channels_data:
+            if not ch.tvg_id or epg_module.channel_key(ch.tvg_id) not in win.epg_guide:
+                continue
+            current, upcoming = epg_module.get_now_next(win.epg_guide, ch.tvg_id)
+            if current is None:
+                continue
+            entradas.append({
+                "type": "tv", "name": ch.name, "url": ch.url,
+                "logo": ch.logo, "tvg_id": ch.tvg_id,
+                "subtitle": current.title,
+                "current": current, "next": upcoming,
+                "progress": self._progress(current),
             })
             if len(entradas) >= limit:
                 break

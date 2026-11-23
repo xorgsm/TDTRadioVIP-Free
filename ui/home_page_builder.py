@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from ui.carousel import Carousel
+from ui.carousel import CAROUSEL_NOW_NEXT_HEIGHT, Carousel
 from ui.visual import plain_label, set_variant
 
 
@@ -143,6 +143,7 @@ def build_home_page(win) -> QScrollArea:
         on_activate=win.home.activate_home_entry,
         logo_loader=win.logo_loader,
         empty_text="Configura una guía de programación (EPG) en Configuración para ver esto.",
+        height=CAROUSEL_NOW_NEXT_HEIGHT,
     )
     pa_layout.addWidget(win.home_on_air_carousel)
     win.panel_antena = panel_antena

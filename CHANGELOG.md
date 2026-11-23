@@ -4,6 +4,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/).
 
 ## [Sin publicar]
 
+## [10.1.0] — 2026-11-23
+
+Inicio, Mi lista y Grabaciones como secciones del raíl. Sin cambios en reproducción, listas ni formato de datos.
+
+### Added
+- Inicio «Ahora y después»: «Ahora en antena» muestra el programa actual, el siguiente y su progreso, y se actualiza al cargar la guía.
+- Sección «Mi lista» con Favoritos, Historial y Personalizados (Historial ya no tiene botón propio en el raíl).
+- Sección «Grabaciones» con Biblioteca, Programadas y Recurrentes; los accesos antiguos abren la sección en su pestaña.
+
 ## [10.0.0] — 2026-11-21
 
 Rediseño de imagen y navegación (fases 1 a 3). Sin cambios en reproducción, listas ni formato de datos.

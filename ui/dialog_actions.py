@@ -26,9 +26,9 @@ from ui.dialogs import SettingsDialog
 from ui.equalizer_dialog import EqualizerDialog
 from ui.mosaic_view import MosaicView
 from ui.keyboard_shortcuts import describe_shortcuts
-from ui.nav_sections import NAV_DOWNLOAD, NAV_FAV, NAV_HIST, NAV_HOME, NAV_RADIO, NAV_TV
-from ui.recurring_dialog import RecurringRecordingsDialog
-from ui.scheduled_recordings_dialog import ScheduledRecordingsDialog
+from ui.my_list_page import select_my_list_tab
+from ui.nav_sections import NAV_DOWNLOAD, NAV_HOME, NAV_RADIO, NAV_TV
+from ui.recordings_page import select_recordings_tab
 from ui.stats_dialog import StatsDialog
 from ui.stream_diagnostics_dialog import StreamDiagnosticsDialog
 from ui.style import build_style
@@ -122,8 +122,9 @@ class DialogActionsController:
             ("Ir a Inicio", lambda: win.nav_group.button(NAV_HOME).click()),
             ("Ir a Televisión", lambda: win.nav_group.button(NAV_TV).click()),
             ("Ir a Radio", lambda: win.nav_group.button(NAV_RADIO).click()),
-            ("Ir a Favoritos", lambda: win.nav_group.button(NAV_FAV).click()),
-            ("Ir a Historial", lambda: win.nav_group.button(NAV_HIST).click()),
+            ("Ir a Favoritos", lambda: select_my_list_tab(win, "favorites")),
+            ("Ir a Historial", lambda: select_my_list_tab(win, "history")),
+            ("Ir a Grabaciones", lambda: select_recordings_tab(win, "library")),
             ("Añadir canal o emisora…", win.library.open_add_entry_dialog),
             ("Importar lista M3U…", win.library.open_import_playlist_dialog),
             ("Añadir lista pública de TV…", win.library.open_add_public_tv_list_dialog),
@@ -136,11 +137,10 @@ class DialogActionsController:
         dialog.show_centered()
 
     def open_recurring_dialog(self):
-        win = self.win
-        run_modal(RecurringRecordingsDialog(win, win.tv_channels_data))
+        select_recordings_tab(self.win, "recurring")
 
     def open_scheduled_recordings_dialog(self):
-        run_modal(ScheduledRecordingsDialog(self.win, cancel_scheduled=self.win.tray.cancel_scheduled))
+        select_recordings_tab(self.win, "scheduled")
 
     def open_mosaic_view(self):
         win = self.win
@@ -210,6 +210,8 @@ class DialogActionsController:
             if not win.recorder.is_recording:
                 win.recorder = rec_module.Recorder(win.recordings_dir)
                 win.recordings_dir = str(win.recorder.output_dir)
+            # La biblioteca de Grabaciones apunta a la carpeta nueva al abrirla.
+            win.recordings_page.discard("library")
             if win.settings.get("epg_url"):
                 win.epg.load()
 

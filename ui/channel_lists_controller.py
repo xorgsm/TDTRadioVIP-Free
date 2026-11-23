@@ -24,6 +24,7 @@ from core import radio as radio_stations
 from core.stream_health_store import StreamHealthStore, is_health_stale, matches_health_filter
 from ui.catalog_labels import humanize_group
 from ui.channel_model import ChannelListView
+from ui.my_list_page import MyListPage
 from ui.widgets import (
     ROLE_CUSTOM, ROLE_DATA, ROLE_FAV, ROLE_HEALTH, ROLE_LOGO, ROLE_LOGO_REQUESTED,
     ROLE_PLAYING, ChannelDelegate,
@@ -58,6 +59,9 @@ class ChannelListsController:
         # id(entrada) -> item, de la fila con logo más antigua a la más nueva.
         # Guardar el item mantiene viva su entrada, así que el id no se reutiliza.
         self._rows_with_logo: OrderedDict = OrderedDict()
+        # «Personalizados» se rellena al verla, no en cada repoblado del
+        # catálogo (los personalizados pueden ser miles).
+        self._custom_stale = True
 
     # ---------- Logos ----------
 
@@ -244,6 +248,7 @@ class ChannelListsController:
         win.tv_list.model().set_entries(entries)
         self.sort_catalog(win.tv_list)
         self.load_visible_logos(win.tv_list)
+        self.mark_custom_stale()
 
     def populate_radio_list(self, stations_list):
         win = self.win
@@ -272,6 +277,7 @@ class ChannelListsController:
         win.radio_list.model().set_entries(entries)
         self.sort_catalog(win.radio_list)
         self.load_visible_logos(win.radio_list)
+        self.mark_custom_stale()
 
     def update_stream_health(self, health_entries) -> None:
         """Actualiza solo las filas afectadas por un diagnóstico terminado."""
@@ -398,6 +404,69 @@ class ChannelListsController:
         if sidebar is not None:
             sidebar.refresh()
 
+    def refresh_custom_tab(self) -> None:
+        """Rellena «Personalizados» con los canales de TV y emisoras propios
+        (mismos datos que las listas de TV/Radio; editar y borrar usan el
+        menú contextual de siempre, vía LibraryController)."""
+        win = self.win
+        lst = getattr(win, "custom_list", None)
+        if lst is None:
+            return
+        self._custom_stale = False
+        favorite_keys = {(f.get("type"), f.get("name")) for f in win.favorites}
+        lst.clear()
+        for ch in tv_channels.load_custom_channels():
+            group = getattr(ch, "group", "")
+            self._add_custom_row(lst, favorite_keys, {
+                "type": "tv", "name": ch.name, "url": ch.url,
+                "logo": getattr(ch, "logo", ""), "tvg_id": getattr(ch, "tvg_id", ""),
+                "group": group, "subtitle": humanize_group(group) if group else "",
+                "alternate_urls": list(getattr(ch, "alternate_urls", [])),
+            })
+        for st in radio_stations.load_custom_stations():
+            tags = getattr(st, "tags", "")
+            self._add_custom_row(lst, favorite_keys, {
+                "type": "radio", "name": st.name, "url": st.url,
+                "logo": getattr(st, "favicon", ""), "group": tags, "subtitle": tags,
+                "alternate_urls": list(getattr(st, "alternate_urls", [])),
+            })
+        text = win.search_box.text().strip().casefold()
+        if text:
+            self._filter_library_list(lst, text)
+        self.load_visible_logos(lst)
+
+    def _add_custom_row(self, lst, favorite_keys, data: dict) -> None:
+        win = self.win
+        item = QListWidgetItem()
+        item.setData(ROLE_DATA, data)
+        item.setData(ROLE_FAV, (data["type"], data["name"]) in favorite_keys)
+        item.setData(ROLE_PLAYING, win.current_type == data["type"] and win.current_name == data["name"])
+        item.setData(ROLE_CUSTOM, True)
+        lst.addItem(item)
+
+    def mark_custom_stale(self) -> None:
+        """Los personalizados cambiaron (alta, edición, borrado, importación):
+        se repinta ya si la pestaña se está viendo; si no, al abrirla."""
+        self._custom_stale = True
+        page = getattr(self.win, "my_list_page", None)
+        if page is not None and self.win.stack.currentWidget() is page and page.tab() == "custom":
+            self.refresh_custom_tab()
+
+    def refresh_custom_tab_if_stale(self) -> None:
+        if self._custom_stale:
+            self.refresh_custom_tab()
+
+    def _all_lists(self, favorites: bool = True) -> list:
+        win = self.win
+        lists = [win.tv_list, win.radio_list]
+        if favorites:
+            lists.append(win.fav_list)
+        lists.append(win.hist_list)
+        custom = getattr(win, "custom_list", None)
+        if custom is not None:
+            lists.append(custom)
+        return lists
+
     def persist_favorites_order(self):
         """
         Llamado tras arrastrar una fila en la pestaña de Favoritos
@@ -439,7 +508,7 @@ class ChannelListsController:
         # (ui/carousel.py), no QListWidgetItem con ROLE_PLAYING -- no
         # llevan indicador de "sonando ahora" propio, se limitan a
         # repoblarse cada vez que se entra en Inicio.
-        for lst in (win.tv_list, win.radio_list, win.fav_list, win.hist_list):
+        for lst in self._all_lists():
             if isinstance(lst, ChannelListView):
                 def update_entry(item):
                     data = item.get(ROLE_DATA) or {}
@@ -465,7 +534,7 @@ class ChannelListsController:
     def mark_favorites_everywhere(self):
         win = self.win
         favorite_keys = {(f.get("type"), f.get("name")) for f in win.favorites}
-        for lst in (win.tv_list, win.radio_list, win.hist_list):
+        for lst in self._all_lists(favorites=False):
             if isinstance(lst, ChannelListView):
                 def update_entry(item):
                     data = item.get(ROLE_DATA) or {}
@@ -533,6 +602,9 @@ class ChannelListsController:
     def filter_current_list(self):
         win = self.win
         current_widget = win.stack.currentWidget()
+        if isinstance(current_widget, MyListPage):
+            # Mi lista: filtra la lista de la pestaña activa.
+            current_widget = current_widget.active_widget()
         text = win.search_box.text().strip().casefold()
         if isinstance(current_widget, ChannelListView):
             self._filter_catalog(current_widget, text)

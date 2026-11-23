@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QHBoxLayout, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QWidget,
 )
 
 from core.recording_library import list_recordings
@@ -18,23 +19,17 @@ from ui.visual import set_surface
 from ui.dialogs._common import _header
 
 
-class RecordingsLibraryDialog(QDialog):
-    """Biblioteca local de grabaciones sin modificar el catálogo de canales."""
+class RecordingsLibraryPanel(QWidget):
+    """Tabla de grabaciones con sus acciones; reutilizable fuera del diálogo."""
 
     def __init__(self, recordings_dir: str, parent=None):
         super().__init__(parent)
-        set_surface(self, "dialog")
-        self.setWindowTitle("Biblioteca de grabaciones")
-        self.setMinimumSize(720, 440)
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self._directory = Path(recordings_dir)
 
         root = QVBoxLayout(self)
         root.setSpacing(14)
-        root.setContentsMargins(20, 18, 20, 18)
-        root.addLayout(_header(
-            "Biblioteca de grabaciones",
-            "Tus grabaciones de TV y radio. Puedes abrirlas, mostrar su carpeta o eliminar las que ya no necesites.",
-        ))
+        root.setContentsMargins(0, 0, 0, 0)
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Nombre", "Tipo", "Tamaño", "Fecha"])
@@ -50,27 +45,29 @@ class RecordingsLibraryDialog(QDialog):
         self.table.setColumnWidth(2, 90)
         root.addWidget(self.table, stretch=1)
 
-        actions = QHBoxLayout()
+        # Dos filas: en una sola, los cuatro botones exigían más de 560 px.
+        tools = QHBoxLayout()
         refresh = QPushButton("Actualizar")
-        refresh.clicked.connect(self._reload)
-        actions.addWidget(refresh)
+        refresh.clicked.connect(self.reload)
+        tools.addWidget(refresh)
         open_folder = QPushButton("Abrir carpeta")
         open_folder.clicked.connect(self._open_folder)
-        actions.addWidget(open_folder)
-        actions.addStretch(1)
+        tools.addWidget(open_folder)
+        tools.addStretch(1)
+        root.addLayout(tools)
+
+        self.actions = QHBoxLayout()
+        self.actions.addStretch(1)
         self.open_btn = QPushButton("Abrir")
         self.open_btn.clicked.connect(self._open_selected)
-        actions.addWidget(self.open_btn)
+        self.actions.addWidget(self.open_btn)
         self.delete_btn = QPushButton("Eliminar seleccionadas")
         self.delete_btn.clicked.connect(self._delete_selected)
-        actions.addWidget(self.delete_btn)
-        close = QPushButton("Cerrar")
-        close.clicked.connect(self.accept)
-        actions.addWidget(close)
-        root.addLayout(actions)
-        self._reload()
+        self.actions.addWidget(self.delete_btn)
+        root.addLayout(self.actions)
+        self.reload()
 
-    def _reload(self):
+    def reload(self) -> None:
         self.table.setRowCount(0)
         for recording in list_recordings(self._directory):
             row = self.table.rowCount()
@@ -122,7 +119,7 @@ class RecordingsLibraryDialog(QDialog):
                     log.unlink()
             except OSError:
                 errors += 1
-        self._reload()
+        self.reload()
         if errors:
             QMessageBox.warning(self, "No se pudieron eliminar todas", f"No se pudieron eliminar {errors} grabación(es).")
 
@@ -131,3 +128,33 @@ class RecordingsLibraryDialog(QDialog):
         if size < 1024 * 1024:
             return f"{size / 1024:.1f} KB"
         return f"{size / (1024 * 1024):.1f} MB"
+
+
+class RecordingsLibraryDialog(QDialog):
+    """Biblioteca local de grabaciones sin modificar el catálogo de canales."""
+
+    def __init__(self, recordings_dir: str, parent=None):
+        super().__init__(parent)
+        set_surface(self, "dialog")
+        self.setWindowTitle("Biblioteca de grabaciones")
+        self.setMinimumSize(720, 440)
+
+        root = QVBoxLayout(self)
+        root.setSpacing(14)
+        root.setContentsMargins(20, 18, 20, 18)
+        root.addLayout(_header(
+            "Biblioteca de grabaciones",
+            "Tus grabaciones de TV y radio. Puedes abrirlas, mostrar su carpeta o eliminar las que ya no necesites.",
+        ))
+        self.panel = RecordingsLibraryPanel(recordings_dir, self)
+        root.addWidget(self.panel, stretch=1)
+        close = QPushButton("Cerrar")
+        close.clicked.connect(self.accept)
+        self.panel.actions.addWidget(close)
+
+        self.table = self.panel.table
+        self.open_btn = self.panel.open_btn
+        self.delete_btn = self.panel.delete_btn
+
+    def _reload(self):
+        self.panel.reload()

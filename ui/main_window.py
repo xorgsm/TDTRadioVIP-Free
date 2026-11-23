@@ -29,6 +29,8 @@ from ui.home_controller import HomeController
 from ui.keyboard_shortcuts import register_shortcuts
 from ui.catalog_toolbar import build_top_bar
 from ui.home_page_builder import build_home_page
+from ui.my_list_page import build_my_list_page, select_my_list_tab
+from ui.recordings_page import build_recordings_page
 from ui.nav_rail import (
     build_nav_rail, on_groups_sidebar_changed, open_favorites_folder, update_nav_rail_compact,
 )
@@ -60,7 +62,9 @@ from ui.taskbar_controls import (
 from ui.widgets import ChannelDelegate, ChannelGridDelegate, LogoLoader
 from ui.guide_detail import GuideDetailPanel
 from ui.guide_view import GuideView
-from ui.nav_sections import NAV_HOME
+from ui.nav_sections import (
+    NAV_DOWNLOAD, NAV_FAV, NAV_GUIDE, NAV_HIST, NAV_HOME, NAV_RADIO, NAV_RECORDINGS, NAV_TV,
+)
 
 DEFAULT_DOWNLOADS_DIRNAME = "TDT Radio VIP"
 # Por debajo de este ancho de ventana el panel de grupos de TV pasa a su
@@ -538,6 +542,11 @@ class MainWindow(QMainWindow):
         self.radio_list = self._make_list(model=self.radio_model)
         self.fav_list = self._make_list(reorderable=True)
         self.hist_list = self._make_list()
+        self.custom_list = self._make_list()
+        self.custom_list.empty_text = (
+            "Aún no tienes canales ni emisoras personalizados.\n"
+            "Añade uno con «Añadir canal o emisora…» y aparecerá aquí."
+        )
         self.fav_list.empty_text = (
             "Aún no hay favoritos aquí.\nMarca la estrella de un canal o una emisora para tenerlos a mano."
         )
@@ -552,15 +561,32 @@ class MainWindow(QMainWindow):
             download_layout = QVBoxLayout(self._download_host)
             download_layout.setContentsMargins(0, 0, 0, 0)
         self.home_page = build_home_page(self)
+        build_my_list_page(self)
+        recordings_page = build_recordings_page(self)
 
-        pages = [self.home_page, self.tv_list, self.radio_list, self.fav_list, self.hist_list]
+        # Cada sección se enlaza a su página por id (NAV_*), no por posición.
+        # En Free no hay página de Descargas: se conserva una página vacía en la
+        # posición 5 del stack, pero no se registra en nav_pages.
+        self.nav_pages = {
+            NAV_HOME: self.home_page,
+            NAV_TV: self.tv_list,
+            NAV_RADIO: self.radio_list,
+            NAV_FAV: self.my_list_page,
+            # Historial ya no tiene botón propio: el id antiguo apunta a Mi lista
+            # (select_my_list_tab(win, "history") elige la pestaña).
+            NAV_HIST: self.my_list_page,
+            NAV_RECORDINGS: recordings_page,
+        }
+        pages = [self.home_page, self.tv_list, self.radio_list, self.my_list_page]
         if self._download_host is not None:
+            self.nav_pages[NAV_DOWNLOAD] = self._download_host
             pages.append(self._download_host)
-        # El índice del stack es el id de la sección: la Guía va en la posición
-        # NAV_GUIDE (6), también en Free, donde no hay página de Descargas.
-        if self._download_host is None:
+        else:
             pages.append(QWidget())
-        pages.append(self._build_guide_page())
+        guide_page = self._build_guide_page()
+        self.nav_pages[NAV_GUIDE] = guide_page
+        pages.append(guide_page)
+        pages.append(recordings_page)
         for page in pages:
             self.stack.addWidget(page)
 
@@ -749,6 +775,10 @@ class MainWindow(QMainWindow):
     # ---------- Navegación ----------
 
     def _go_to_section(self, indice: int) -> None:
+        # Historial ya no es un botón del raíl: abre Mi lista en su pestaña.
+        if indice == NAV_HIST:
+            select_my_list_tab(self, "history")
+            return
         # En Free no existe el botón de Descargas: Ctrl+6 no hace nada.
         boton = self.nav_group.button(indice)
         if boton is not None:

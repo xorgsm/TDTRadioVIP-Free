@@ -6,9 +6,12 @@ puedan importarlas a nivel de módulo sin crear un ciclo con main_window.
 from ui import palette
 
 NAV_HOME, NAV_TV, NAV_RADIO, NAV_FAV, NAV_HIST, NAV_DOWNLOAD = range(6)
-# El id es también el índice de la página en el QStackedWidget; la Guía va
-# después de Descargas en el stack, pero en el raíl se muestra tras Radio.
+# El id de sección NO es el índice del QStackedWidget: cada página se enlaza
+# por id en win.nav_pages. La Guía se muestra en el raíl tras Radio.
 NAV_GUIDE = 6
+NAV_RECORDINGS = 7
+# Mi lista sustituye a Favoritos (mismo id, para no romper accesos antiguos).
+NAV_LIST = NAV_FAV
 # Títulos cortos a propósito: "Televisión (TDT)" y "Radio online" se
 # comían casi todo el ancho disponible en la barra superior (título +
 # botón Guía + filtro de categoría + buscador en una sola fila), dejando
@@ -19,10 +22,11 @@ SECTION_TITLES = {
     NAV_HOME: "Inicio",
     NAV_TV: "Televisión",
     NAV_RADIO: "Radio",
-    NAV_FAV: "Favoritos",
-    NAV_HIST: "Historial",
+    NAV_FAV: "Mi lista",
+    NAV_HIST: "Mi lista",
     NAV_DOWNLOAD: "Descargas",
     NAV_GUIDE: "Guía",
+    NAV_RECORDINGS: "Grabaciones",
 }
 # Color de identidad de cada sección: bloque de la pestaña activa, icono en
 # reposo y título. Se define aquí, a nivel de módulo, para que tanto
@@ -35,6 +39,7 @@ SECTION_COLORS = {
     NAV_HIST: palette.ACCENT_LIST,
     NAV_DOWNLOAD: palette.ACCENT_DOWNLOAD,
     NAV_GUIDE: palette.ACCENT_GUIDE,
+    NAV_RECORDINGS: palette.ACCENT_RECORD,
 }
 # Deben coincidir con las claves de SECTION_IDENTS en ui/style/builder.py.
 SECTION_VARIANTS = {
@@ -45,4 +50,5 @@ SECTION_VARIANTS = {
     NAV_HIST: "history",
     NAV_DOWNLOAD: "download",
     NAV_GUIDE: "guide",
+    NAV_RECORDINGS: "record",
 }
