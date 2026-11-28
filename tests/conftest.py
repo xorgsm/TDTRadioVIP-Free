@@ -1,4 +1,10 @@
+import os
+
 import pytest
+
+# Los tests de pintado dependen del tamaño de pantalla y la escala del
+# sistema; con la plataforma "offscreen" salen iguales en cualquier equipo.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
 @pytest.fixture

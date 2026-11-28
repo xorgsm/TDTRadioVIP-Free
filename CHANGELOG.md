@@ -4,6 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/).
 
 ## [Sin publicar]
 
+## [10.1.1] — 2026-11-28
+
+Versión de mantenimiento. Sin cambios en reproducción, listas ni formato de datos.
+
+### Fixed
+- Catálogo de TV y Radio: elegir «Orden original» tras ordenar por nombre o por favoritos devuelve las entradas al orden del feed en el momento; antes se quedaba el orden anterior hasta reconstruir el catálogo.
+
 ## [10.1.0] — 2026-11-23
 
 Inicio, Mi lista y Grabaciones como secciones del raíl. Sin cambios en reproducción, listas ni formato de datos.

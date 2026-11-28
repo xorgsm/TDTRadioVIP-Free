@@ -31,6 +31,7 @@ class ChannelListModel(QAbstractListModel):
         self._entry_rows: dict[int, int] = {}
         self._visible_positions: dict[int, int] = {}
         self._search_names: dict[int, str] = {}
+        self._source_order: dict[int, int] = {}
 
     def rowCount(self, parent=QModelIndex()):
         if parent.isValid():
@@ -54,6 +55,7 @@ class ChannelListModel(QAbstractListModel):
         }
         self._visible_rows = list(range(len(self._entries)))
         self._entry_rows = {id(entry): row for row, entry in enumerate(self._entries)}
+        self._source_order = dict(self._entry_rows)
         self._visible_positions = {row: row for row in self._visible_rows}
         self.endResetModel()
 
@@ -101,6 +103,12 @@ class ChannelListModel(QAbstractListModel):
         ]
         self._visible_positions = {source_row: row for row, source_row in enumerate(self._visible_rows)}
         self.endResetModel()
+
+    def restore_source_order(self) -> None:
+        """Devuelve las entradas al orden en que llegaron a set_entries."""
+        if all(self._source_order.get(id(entry)) == row for row, entry in enumerate(self._entries)):
+            return
+        self.sort_entries(lambda entry: self._source_order.get(id(entry), len(self._entries)))
 
     def set_entry_data(self, entry: dict, role: int, value) -> bool:
         source_row = self._entry_rows.get(id(entry), -1)

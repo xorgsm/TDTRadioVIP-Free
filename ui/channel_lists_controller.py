@@ -342,9 +342,9 @@ class ChannelListsController:
         kind = "tv" if list_widget is win.tv_list else "radio"
         mode = win.settings.get(f"catalog_sort_{kind}", "source")
         if mode == "source":
-            # populate_* ya añade las entradas en el mismo orden que los
-            # datos fuente: no hay nada que reordenar en el caso
-            # predeterminado de la aplicación.
+            # populate_* ya deja las entradas en el orden de los datos fuente;
+            # solo hay que reordenar si antes se aplicó otro criterio.
+            list_widget.model().restore_source_order()
             return
         if mode == "favorites":
             def key(entry):

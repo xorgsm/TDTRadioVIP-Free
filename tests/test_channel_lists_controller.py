@@ -270,6 +270,18 @@ def test_sort_catalog_favorites_first_then_by_name(ctrl, win):
     assert _names(win.radio_list) == ["La 1", "Telecinco", "antena 3", "Cuatro"]
 
 
+def test_sort_catalog_back_to_source_restores_feed_order(ctrl, win):
+    ctrl.populate_tv_list([_channel(n) for n in CANALES])
+    win.settings["catalog_sort_tv"] = "name"
+    ctrl.sort_catalog(win.tv_list)
+    assert _names(win.tv_list) == ["antena 3", "Cuatro", "La 1", "Telecinco"]
+
+    win.settings["catalog_sort_tv"] = "source"
+    ctrl.sort_catalog(win.tv_list)
+
+    assert _names(win.tv_list) == CANALES
+
+
 def test_sort_catalog_ignores_non_catalog_lists(ctrl, win):
     win.settings["catalog_sort_tv"] = "name"
     win.fav_list.addItem("x")
