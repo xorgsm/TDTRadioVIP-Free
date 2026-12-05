@@ -45,7 +45,10 @@ def test_section_idents_read_as_text_on_the_light_panel(name):
     assert _contrast_ratio(palette.tone(name, "light"), palette.tone("BG_PANEL", "light")) >= 4.5
 
 
-@pytest.mark.parametrize("theme", ["dark", "light"])
+ALL_THEMES = [key for key, _label in palette.THEME_CHOICES]
+
+
+@pytest.mark.parametrize("theme", ALL_THEMES)
 @pytest.mark.parametrize("surface", SURFACES)
 @pytest.mark.parametrize("text", TEXTS)
 def test_text_tones_pass_aa_on_every_surface(theme, surface, text):
@@ -170,3 +173,19 @@ def test_hand_picked_accent_is_respected():
     settings = {"accent_color": "#123456"}
     _migrate_legacy_accent(settings)
     assert settings["accent_color"] == "#123456"
+
+
+@pytest.mark.parametrize("theme", ALL_THEMES)
+def test_every_theme_applies_and_returns_to_dark(theme):
+    dark_root = palette.tone("BG_ROOT", "dark")
+    try:
+        palette.apply_theme(theme)
+        assert palette.BG_ROOT == palette.tone("BG_ROOT", theme)
+        assert build_style(theme=theme)
+    finally:
+        palette.apply_theme("dark")
+    assert palette.BG_ROOT == dark_root
+
+
+def test_unknown_theme_falls_back_to_dark():
+    assert palette.tone("BG_ROOT", "nope") == palette.tone("BG_ROOT", "dark")

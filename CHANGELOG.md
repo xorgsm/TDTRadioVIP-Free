@@ -4,6 +4,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/).
 
 ## [Sin publicar]
 
+## [10.2.0] — 2026-12-05
+
+### Added
+- Cuatro temas oscuros nuevos en Configuración > Apariencia > Tema: AMOLED, Medianoche, Grafito y Bosque. Texto con contraste WCAG AA en todos los temas.
+
+### Fixed
+- Reproducción y descargas: reintentos, arranque y cancelación más robustos.
+
 ## [10.1.1] — 2026-11-28
 
 Versión de mantenimiento. Sin cambios en reproducción, listas ni formato de datos.

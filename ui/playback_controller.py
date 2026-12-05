@@ -103,6 +103,16 @@ class PlaybackController:
         # plegar a través de HomeController._refresh_player_idle_view.
         win.set_player_panel_collapsed(False)
 
+        # La selección se fija ANTES de arrancar el reproductor: play() puede
+        # emitir error_occurred de forma síncrona (VLC no disponible, URL
+        # rechazada) y on_player_error debe verla ya, no la del canal anterior.
+        win.current_type = item_type
+        win.current_name = name
+        win.current_url = url
+        win.current_tvg_id = tvg_id
+        win.current_logo = logo
+        win._current_alternate_urls = list(alternate_urls or [])
+
         if item_type == "tv":
             win.player_stack.setCurrentWidget(win.player)
             win.player.play(url)
@@ -119,24 +129,22 @@ class PlaybackController:
             win.player.set_volume(win.volume_slider.value())
             win.equalizer.set_intensity(0.0 if win.mute_btn.isChecked() else win.volume_slider.value() / 100)
             win.equalizer.set_station(name, logo, self._find_station_tags(name))
-            win.equalizer.start()
-
-        win.current_type = item_type
-        win.current_name = name
-        win.current_url = url
-        win.current_tvg_id = tvg_id
-        win.current_logo = logo
-        win._current_alternate_urls = list(alternate_urls or [])
-        win.set_live_badge_visible(True)
+            if not win._playback_failed:
+                win.equalizer.start()
 
         icon = "TV" if item_type == "tv" else "FM"
         win.now_title.setText(f"{icon} · {name}")
-        win.now_subtitle.setText("TV en directo" if item_type == "tv" else "Radio online")
-        # El rótulo toma el azul/naranja de TV/Radio para que se note de un
-        # vistazo qué se está escuchando sin tener que leer el subtítulo.
-        self._set_rotulo_on_air()
+        # Si el arranque ya falló de forma síncrona, on_player_error dejó el
+        # aviso, el rótulo y el botón en estado de error: no se pisan.
+        if not win._playback_failed:
+            win.set_live_badge_visible(True)
+            win.now_subtitle.setText("TV en directo" if item_type == "tv" else "Radio online")
+            # El rótulo toma el azul/naranja de TV/Radio para que se note de un
+            # vistazo qué se está escuchando sin tener que leer el subtítulo.
+            self._set_rotulo_on_air()
         self.update_now_logo(logo)
-        self._set_play_button_state(paused=True)
+        if not win._playback_failed:
+            self._set_play_button_state(paused=True)
         self._pulse_now_playing()
         # Se desactivan hasta confirmar (_confirm_playback_ok) si el
         # contenido nuevo admite avance rápido -- is_seekable() de libVLC
@@ -183,9 +191,31 @@ class PlaybackController:
         win = self.win
         if token != win._playback_token or win._playback_failed:
             return
+        if not win.player.is_playing():
+            # Que no haya llegado un error no prueba que suene: con la caché de
+            # red (3 s) el arranque puede tardar más que este margen. Se vuelve
+            # a comprobar en vez de devolver la cuota de reintentos a una
+            # emisión que cae siempre pasado el margen y nunca llegaría a las
+            # fuentes de respaldo ni al auto-salto. El token corta el ciclo.
+            QTimer.singleShot(
+                self.AUTO_SKIP_DELAY_MS,
+                lambda: self._confirm_playback_ok(item_type, name, token),
+            )
+            return
+        recuperada = self._recovery_attempts > 0
         store = tv_channels if item_type == "tv" else radio_stations
         store.reset_channel_failures(name)
         self._recovery_attempts = 0
+        if recuperada:
+            # on_player_error dejó la interfaz en estado de error y
+            # _retry_current_stream no la restaura: con la emisión ya sonando
+            # se vuelve a mostrar «en directo» y el botón de pausa. El
+            # subtítulo solo se toca si sigue siendo el de la reconexión, para
+            # no pisar un título de pista (ICY) llegado entretanto.
+            win.set_live_badge_visible(True)
+            self._set_play_button_state(paused=True)
+            if win.now_subtitle.text().startswith("Reconectando"):
+                win.now_subtitle.setText("TV en directo" if item_type == "tv" else "Radio online")
         self._update_seek_buttons_enabled(win.player.is_seekable())
 
     def _find_station_tags(self, name: str) -> str:
@@ -384,7 +414,9 @@ class PlaybackController:
 
     def on_player_end_reached(self):
         win = self.win
-        if win._playback_failed:
+        # Sin emisión actual es que se paró con Stop: un fin ya encolado en
+        # libVLC no debe arrancar el siguiente de la cola.
+        if win._playback_failed or not win.current_url:
             return
         # Si hay algo en la cola "Reproduciendo a continuación", se pasa a
         # ello automáticamente en vez de quedarse parado — igual que hace

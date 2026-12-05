@@ -128,9 +128,65 @@ _LIGHT = {
 _DARK = {name: globals()[name] for name in _LIGHT}
 
 
+# Temas oscuros alternativos. Solo cambian las superficies, bordes, texto y
+# la rejilla de la guía; los colores de identidad y los semánticos son los
+# del oscuro base. Los textos cumplen WCAG AA sobre las cinco superficies
+# (lo vigila tests/test_palette_contrast.py).
+_DARK_VARIANTS = {
+    "amoled": {
+        "BG_ROOT": "#000000", "BG_PANEL": "#0a0a0a", "BG_CARD": "#141414",
+        "BG_PANEL_ALT": "#1e1e1e", "BG_HOVER": "#2a2a2a",
+        "BORDER": "#2e2e2e", "BORDER_STRONG": "#666666",
+        "TEXT_PRIMARY": "#f5f5f5", "TEXT_SECONDARY": "#dcdcdc",
+        "TEXT_MUTED": "#cfcfcf", "TEXT_DIM": "#c0c0c0",
+        "ACCENT_LIST": "#f5f5f5",
+        "EPG_CELL_BG": "#0a0a0a", "EPG_CELL_TEXT": "#dcdcdc",
+    },
+    "midnight": {
+        "BG_ROOT": "#0b1020", "BG_PANEL": "#111830", "BG_CARD": "#18213f",
+        "BG_PANEL_ALT": "#202b50", "BG_HOVER": "#2a3763",
+        "BORDER": "#2c3860", "BORDER_STRONG": "#6572a0",
+        "TEXT_PRIMARY": "#e8ecff", "TEXT_SECONDARY": "#d0d6f0",
+        "TEXT_MUTED": "#c3cae6", "TEXT_DIM": "#b4bcdb",
+        "ACCENT_LIST": "#e8ecff",
+        "EPG_CELL_BG": "#111830", "EPG_CELL_TEXT": "#d0d6f0",
+    },
+    "graphite": {
+        "BG_ROOT": "#16181b", "BG_PANEL": "#1d2024", "BG_CARD": "#262a2f",
+        "BG_PANEL_ALT": "#30353b", "BG_HOVER": "#3b4148",
+        "BORDER": "#3a3f46", "BORDER_STRONG": "#6f767f",
+        "TEXT_PRIMARY": "#eceff2", "TEXT_SECONDARY": "#d5d9de",
+        "TEXT_MUTED": "#c8cdd3", "TEXT_DIM": "#b9bfc6",
+        "ACCENT_LIST": "#eceff2",
+        "EPG_CELL_BG": "#1d2024", "EPG_CELL_TEXT": "#d5d9de",
+    },
+    "forest": {
+        "BG_ROOT": "#0c1410", "BG_PANEL": "#121c17", "BG_CARD": "#1a2822",
+        "BG_PANEL_ALT": "#23352d", "BG_HOVER": "#2d443a",
+        "BORDER": "#2f4a3f", "BORDER_STRONG": "#648677",
+        "TEXT_PRIMARY": "#e6f2ea", "TEXT_SECONDARY": "#cfe0d5",
+        "TEXT_MUTED": "#c1d4c8", "TEXT_DIM": "#b2c6b9",
+        "ACCENT_LIST": "#e6f2ea",
+        "EPG_CELL_BG": "#121c17", "EPG_CELL_TEXT": "#cfe0d5",
+    },
+}
+
+# (clave guardada en settings, nombre visible) para el selector.
+THEME_CHOICES = (
+    ("dark", "Oscuro"),
+    ("amoled", "AMOLED"),
+    ("midnight", "Medianoche"),
+    ("graphite", "Grafito"),
+    ("forest", "Bosque"),
+    ("light", "Claro"),
+)
+
+
 def tone(name: str, theme: str) -> str:
     """El valor de una constante de este módulo en el tema pedido."""
-    return _LIGHT[name] if theme == "light" else _DARK[name]
+    if theme == "light":
+        return _LIGHT[name]
+    return _DARK_VARIANTS.get(theme, {}).get(name, _DARK[name])
 
 
 def apply_theme(theme: str) -> None:

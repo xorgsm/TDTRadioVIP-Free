@@ -452,12 +452,100 @@ def test_autohide_is_offered_only_when_crossing_threshold(ctrl, win, stores):
 # --------------------------------------------------------------------------
 
 def test_end_reached_plays_next_in_queue(ctrl, win):
+    _playing(win)
     win.queue.has_items.return_value = True
 
     ctrl.on_player_end_reached()
 
     win.queue.play_next.assert_called_once()
     win.equalizer.stop.assert_not_called()
+
+
+def test_confirm_playback_restores_controls_after_a_recovered_stream(ctrl, win, timers, stores):
+    """Tras reconectar con éxito, la interfaz seguía en estado de error: sin
+    indicador «en directo», con el botón de play y el subtítulo «Reconectando…»."""
+    win.player.is_playing.return_value = True
+    win.now_subtitle.text.return_value = "Reconectando… intento 1/3"
+    ctrl._recovery_attempts = 1
+
+    ctrl._confirm_playback_ok("radio", "Cadena X", win._playback_token)
+
+    win.set_live_badge_visible.assert_called_once_with(True)
+    ctrl._set_play_button_state.assert_called_once_with(paused=True)
+    win.now_subtitle.setText.assert_called_once_with("Radio online")
+
+
+def test_confirm_playback_keeps_a_stream_title_after_recovery(ctrl, win, timers, stores):
+    win.player.is_playing.return_value = True
+    win.now_subtitle.text.return_value = "Artista - Tema"
+    ctrl._recovery_attempts = 1
+
+    ctrl._confirm_playback_ok("radio", "Cadena X", win._playback_token)
+
+    win.now_subtitle.setText.assert_not_called()
+
+
+def test_confirm_playback_does_not_touch_controls_on_a_normal_start(ctrl, win, timers, stores):
+    win.player.is_playing.return_value = True
+
+    ctrl._confirm_playback_ok("tv", "La 1", win._playback_token)
+
+    win.set_live_badge_visible.assert_not_called()
+    ctrl._set_play_button_state.assert_not_called()
+
+
+def test_end_reached_after_stop_is_ignored(ctrl, win):
+    """Un fin ya encolado en libVLC llega después de Stop: no debe arrancar el
+    siguiente de la cola."""
+    win.current_url = None
+    win.queue.has_items.return_value = True
+
+    ctrl.on_player_end_reached()
+
+    win.queue.play_next.assert_not_called()
+    win.equalizer.stop.assert_not_called()
+
+
+def test_confirm_playback_waits_until_the_player_is_really_playing(ctrl, win, timers, stores):
+    """Que no haya llegado un error no prueba que suene: sin esto, un stream
+    que cae siempre pasado el margen recuperaba la cuota de reintentos en cada
+    vuelta y nunca llegaba a los respaldos ni al auto-salto."""
+    win.player.is_playing.return_value = False
+    ctrl._recovery_attempts = 2
+
+    ctrl._confirm_playback_ok("tv", "La 1", win._playback_token)
+
+    assert ctrl._recovery_attempts == 2
+    stores.tv.reset_channel_failures.assert_not_called()
+    assert len(timers) == 1                              # vuelve a comprobar
+
+
+def test_confirm_playback_resets_budget_once_playing(ctrl, win, timers, stores):
+    win.player.is_playing.return_value = True
+    ctrl._recovery_attempts = 2
+
+    ctrl._confirm_playback_ok("tv", "La 1", win._playback_token)
+
+    assert ctrl._recovery_attempts == 0
+    stores.tv.reset_channel_failures.assert_called_once_with("La 1")
+    assert timers == []
+
+
+def test_synchronous_player_error_is_handled_for_the_new_selection(ctrl, win, timers):
+    """VLC puede emitir error_occurred dentro de play(): el error debe verse
+    con el canal nuevo (para reintentarlo) y la interfaz no puede quedar
+    como «en directo» encima del aviso."""
+    _playing(win, url="https://stream.test/anterior", name="Anterior")
+    win.player.play.side_effect = lambda url: ctrl.on_player_error("VLC no disponible")
+
+    ctrl.play("tv", "La 1", "https://stream.test/la1")
+
+    assert win.current_url == "https://stream.test/la1"
+    assert "La 1" in win.statusBar().showMessage.call_args.args[0]
+    assert win._playback_failed is True
+    assert win.now_subtitle.setText.call_args.args[0].startswith("⚠")
+    win.set_live_badge_visible.assert_called_once_with(False)
+    ctrl._set_play_button_state.assert_called_once_with(paused=False)
 
 
 def test_end_reached_after_failure_is_ignored(ctrl, win):

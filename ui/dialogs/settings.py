@@ -119,8 +119,8 @@ class SettingsDialog(QDialog):
         # ---- Apariencia ----
         panel_apariencia, form_apariencia = _panel("Apariencia")
         self.theme_combo = QComboBox()
-        self.theme_combo.addItem("Oscuro", "dark")
-        self.theme_combo.addItem("Claro", "light")
+        for key, label in palette.THEME_CHOICES:
+            self.theme_combo.addItem(label, key)
         theme_index = self.theme_combo.findData(self.settings.get("theme_mode", "dark"))
         self.theme_combo.setCurrentIndex(max(0, theme_index))
         form_apariencia.addRow("Tema:", self.theme_combo)
