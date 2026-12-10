@@ -83,6 +83,10 @@ class PlaybackController:
         alternate_urls=None,
     ):
         win = self.win
+        # Antes de parar la grabación: esa parada bombea eventos y un QTimer
+        # pendiente (reintento, auto-salto) con el token aún válido podía
+        # ejecutarse dentro y lanzar un play() anidado que este pisaba después.
+        win._playback_token += 1
         self._stop_manual_recording()
         # Cada reproducción nueva empieza con su propia cuota de reintentos.
         # Sin esto, si el canal anterior había agotado los suyos, el nuevo
@@ -93,7 +97,6 @@ class PlaybackController:
         # cuota de la emisión que se está recuperando.
         self._recovery_attempts = 0
 
-        win._playback_token += 1
         win.player.stop()
         win.equalizer.stop()
         win._playback_failed = False
@@ -442,6 +445,9 @@ class PlaybackController:
 
     def stop_playback(self):
         win = self.win
+        # Igual que en play(): invalidar los timers pendientes antes de que la
+        # parada de la grabación bombee eventos.
+        win._playback_token += 1
         self._stop_manual_recording()
         win.player.stop()
         win.equalizer.stop()

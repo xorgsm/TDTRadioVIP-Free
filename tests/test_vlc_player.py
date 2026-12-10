@@ -142,6 +142,35 @@ def test_play_reports_error_when_player_cannot_be_recreated(player, fake_vlc, mo
     assert eventos[-1][0] == "error"
 
 
+def test_play_recovers_after_a_failed_player_recreation(player, fake_vlc, monkeypatch):
+    """Un fallo puntual de media_player_new() dejaba media_player en None con la
+    Instance viva y todos los play() posteriores fallaban hasta reiniciar."""
+    eventos = _signals(player)
+    original = FakeInstance.media_player_new
+    monkeypatch.setattr(FakeInstance, "media_player_new", lambda self: (_ for _ in ()).throw(OSError("x")))
+    player.play("https://stream.test/la1.m3u8")
+    assert not player.disponible
+
+    monkeypatch.setattr(FakeInstance, "media_player_new", original)
+    player.play("https://stream.test/la2.m3u8")
+
+    assert player.disponible
+    assert player.is_playing()
+    assert [e for e in eventos if e[0] == "error"] == [eventos[0]]  # solo el del primer fallo
+
+
+def test_play_keeps_reporting_error_while_the_instance_is_gone(qapp, fake_vlc, monkeypatch):
+    monkeypatch.setattr(vlc_player.vlc, "Instance", lambda args: None)
+    widget = VLCPlayer()
+    eventos = _signals(widget)
+
+    widget.play("https://stream.test/la1.m3u8")
+
+    assert not widget.disponible
+    assert eventos and eventos[0][0] == "error"
+    widget.release()
+
+
 # --------------------------------------------------------------------------
 # Callbacks de libVLC -> señales públicas (en cola)
 # --------------------------------------------------------------------------

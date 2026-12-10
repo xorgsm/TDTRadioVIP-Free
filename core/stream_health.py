@@ -8,6 +8,9 @@ from typing import Callable, Iterable
 
 import requests
 
+from core.http_limits import get_following_safe_redirects
+from core.net_safety import is_safe_download_url
+
 
 def safe_csv_cell(value: object) -> str:
     """Evita que nombres remotos se interpreten como fórmulas al abrir el CSV."""
@@ -28,13 +31,28 @@ def summarize_results(results: Iterable[dict]) -> dict:
     return summary
 
 
-def probe_stream(entry: dict, timeout: float = 6.0, request_get=requests.get) -> dict:
+def probe_stream(
+    entry: dict, timeout: float = 6.0, request_get=None, validate_url=is_safe_download_url,
+) -> dict:
+    """GET ligero a la URL de un canal para medir su estado.
+
+    Las URL vienen de listas M3U de terceros y el diagnóstico las sondea todas
+    sin intervención del usuario: sin validar la URL ni cada redirección, una
+    lista hostil podía hacer que la app lanzase GET a 127.0.0.1, a los
+    metadatos de la nube o a cualquier puerto del equipo (y leer el estado y
+    la latencia de la respuesta). La red local sí se sondea (ver
+    core.net_safety.is_safe_download_url)."""
     started = time.monotonic()
     result = {**entry, "status": "error", "http_status": 0, "latency_ms": 0,
               "content_type": "", "final_url": entry.get("url", ""), "error": ""}
+    url = entry.get("url", "")
+    if not validate_url(url):
+        result["error"] = "Destino no comprobado: apunta a este equipo o a una dirección no permitida"
+        return result
     try:
-        response = request_get(
-            entry.get("url", ""), timeout=timeout, stream=True, allow_redirects=True,
+        response = get_following_safe_redirects(
+            url, validate_url=validate_url, get=request_get,
+            timeout=timeout, stream=True,
             headers={"User-Agent": "TDT-Radio-VIP/7.5.6", "Range": "bytes=0-1023"},
         )
         result["latency_ms"] = round((time.monotonic() - started) * 1000)

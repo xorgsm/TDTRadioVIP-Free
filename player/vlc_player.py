@@ -9,7 +9,7 @@ import sys
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame
 
-from core.logger import get_logger
+from core.logger import get_logger, redact_url
 from core.net_safety import is_playable_stream_url
 from player.vlc_equalizer import VLCEqualizer
 
@@ -255,7 +255,9 @@ class VLCPlayer(QFrame):
     # ---------- control ----------
 
     def play(self, url: str):
-        if not self.disponible:
+        # Sin media_player pero con Instance viva: un fallo anterior al recrearlo
+        # (ver _recrear_media_player). No es definitivo -- se reintenta abajo.
+        if self.instance is None and not self.disponible:
             self.error_occurred.emit(self.motivo_no_disponible())
             return
         # Las URL vienen de listas M3U remotas o importadas: una UNC/smb:/file:
@@ -301,7 +303,7 @@ class VLCPlayer(QFrame):
             # hacerlo aquí mismo, porque en este punto la salida de vídeo
             # todavía puede no existir (play() es asíncrono).
         except Exception:
-            log.exception("Fallo al arrancar la reproducción de %s", url)
+            log.exception("Fallo al arrancar la reproducción de %s", redact_url(url))
             if media is not None:
                 try:
                     media.release()
@@ -362,7 +364,14 @@ class VLCPlayer(QFrame):
         son propiedades del media_player (no de la Instance ni del Media) y
         se perderían igual que el resto de su estado.
         """
-        if self.instance is None or self.media_player is None:
+        if self.instance is None:
+            return
+        if self.media_player is None:
+            # Un intento anterior de recrearlo falló y dejó la Instance viva
+            # sin media_player: no hay nada que liberar, solo volver a
+            # crearlo. Sin esto el reproductor quedaba inutilizable hasta
+            # reiniciar la app.
+            self._construir_media_player(-1, False)
             return
         try:
             volumen = self.media_player.audio_get_volume()
@@ -394,7 +403,11 @@ class VLCPlayer(QFrame):
         # Ya liberado (o a medias): si media_player_new() falla abajo, el
         # except no debe volver a hacer release() sobre el mismo puntero nativo.
         self.media_player = None
+        self._construir_media_player(volumen, muted)
 
+    def _construir_media_player(self, volumen: int, muted: bool):
+        """Crea el media_player nuevo de la Instance y le restaura volumen y
+        silencio (volumen < 0: no tocar). Si falla, media_player queda en None."""
         try:
             self.media_player = self.instance.media_player_new()
             self._attach_events()

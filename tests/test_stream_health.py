@@ -1,6 +1,7 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
 import requests
 
 from core.stream_health import diagnose_catalog, probe_stream, safe_csv_cell, summarize_results
@@ -17,6 +18,16 @@ class FakeResponse:
         self.closed = True
 
 
+class FakeRedirect(FakeResponse):
+    def __init__(self, location):
+        super().__init__(status_code=302)
+        self.headers = {"Location": location}
+
+
+def _allow_all(url):
+    return True
+
+
 def test_probe_stream_records_redirect_response_and_content_type():
     response = FakeResponse()
     received = {}
@@ -25,20 +36,24 @@ def test_probe_stream_records_redirect_response_and_content_type():
         received.update(kwargs)
         return response
 
-    result = probe_stream({"url": "https://stream.example/original"}, request_get=fake_get)
+    result = probe_stream(
+        {"url": "https://stream.example/original"}, request_get=fake_get, validate_url=_allow_all,
+    )
 
     assert result["status"] == "ok"
     assert result["final_url"] == "https://stream.example/final"
     assert result["content_type"] == "audio/aac"
     assert response.closed is True
     assert received["stream"] is True
-    assert received["allow_redirects"] is True
+    # Las redirecciones se siguen a mano, validando cada salto.
+    assert received["allow_redirects"] is False
 
 
 def test_probe_stream_classifies_restricted_response():
     result = probe_stream(
         {"url": "https://stream.example/restricted"},
         request_get=lambda *args, **kwargs: FakeResponse(status_code=403),
+        validate_url=_allow_all,
     )
 
     assert result["status"] == "restricted"
@@ -49,10 +64,71 @@ def test_probe_stream_returns_error_for_request_exception():
     def failing_get(*args, **kwargs):
         raise requests.ConnectionError("offline")
 
-    result = probe_stream({"url": "https://stream.example/offline"}, request_get=failing_get)
+    result = probe_stream(
+        {"url": "https://stream.example/offline"}, request_get=failing_get, validate_url=_allow_all,
+    )
 
     assert result["status"] == "error"
     assert "offline" in result["error"]
+
+
+@pytest.mark.parametrize("url, ip", [
+    ("http://127.0.0.1:8080/stream", "127.0.0.1"),
+    ("http://localhost:9000/x", "127.0.0.1"),
+    ("http://169.254.169.254/latest/meta-data/", "169.254.169.254"),
+    ("http://0.0.0.0/x", "0.0.0.0"),
+])
+def test_probe_stream_does_not_request_local_or_metadata_targets(url, ip, monkeypatch):
+    """Una lista M3U hostil no puede usar el diagnóstico para lanzar GET al
+    propio equipo ni a los metadatos de la nube."""
+    import ipaddress
+
+    from core import net_safety
+
+    # El conftest hace que todo host resuelva a una IP pública: aquí no.
+    monkeypatch.setattr(net_safety, "_resolve", lambda host: [ipaddress.ip_address(ip)])
+
+    def no_debe_llamarse(*args, **kwargs):
+        pytest.fail("no debe hacer la petición")
+
+    result = probe_stream({"url": url}, request_get=no_debe_llamarse)
+
+    assert result["status"] == "error"
+    assert result["http_status"] == 0
+    assert "no permitida" in result["error"]
+
+
+def test_probe_stream_refuses_a_redirect_to_a_local_target():
+    visitadas = []
+
+    def fake_get(url, **kwargs):
+        visitadas.append(url)
+        return FakeRedirect("http://127.0.0.1:8080/admin")
+
+    result = probe_stream(
+        {"url": "https://stream.example/a"}, request_get=fake_get,
+        validate_url=lambda u: "127.0.0.1" not in u,
+    )
+
+    assert result["status"] == "error"
+    assert visitadas == ["https://stream.example/a"]  # el destino local nunca se pide
+    assert "127.0.0.1" in result["error"]
+
+
+def test_probe_stream_follows_a_safe_redirect():
+    respuestas = iter([FakeRedirect("https://cdn.example/final"), FakeResponse(url="https://cdn.example/final")])
+    visitadas = []
+
+    def fake_get(url, **kwargs):
+        visitadas.append(url)
+        return next(respuestas)
+
+    result = probe_stream(
+        {"url": "https://stream.example/a"}, request_get=fake_get, validate_url=_allow_all,
+    )
+
+    assert result["status"] == "ok"
+    assert visitadas == ["https://stream.example/a", "https://cdn.example/final"]
 
 
 def test_diagnose_catalog_skips_empty_urls_and_reports_progress():

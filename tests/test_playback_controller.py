@@ -142,6 +142,34 @@ def test_zapping_stops_a_manual_recording(ctrl, win):
     win.recorder.stop.assert_called_once()
 
 
+def test_zapping_invalidates_pending_timers_before_stopping_the_recording(ctrl, win):
+    """Parar la grabación bombea eventos: un reintento o auto-salto pendiente
+    con el token aún válido se ejecutaba dentro y lanzaba un play() anidado."""
+    win.recorder.is_recording = True
+    token_inicial = win._playback_token
+    token_al_parar = []
+    win.recorder.stop.side_effect = lambda **k: (token_al_parar.append(win._playback_token), ("x.mp4", True))[1]
+
+    ctrl.play("tv", "Antena 3", "https://stream.test/a3")
+
+    assert token_al_parar == [token_inicial + 1]
+    assert win._playback_token == token_inicial + 1  # y play() no lo sube dos veces
+
+
+def test_stop_button_invalidates_pending_timers_before_stopping_the_recording(ctrl, win, monkeypatch):
+    # stop_playback() pinta un QPixmap real: sin esto aborta sin QApplication.
+    monkeypatch.setattr(pc_module, "app_icons", Mock())
+    win.recorder.is_recording = True
+    _playing(win)
+    token_inicial = win._playback_token
+    token_al_parar = []
+    win.recorder.stop.side_effect = lambda **k: (token_al_parar.append(win._playback_token), ("x.mp4", True))[1]
+
+    ctrl.stop_playback()
+
+    assert token_al_parar and token_al_parar[0] > token_inicial
+
+
 def test_zapping_does_not_stop_a_scheduled_recording(ctrl, win):
     """Una grabación programada arrancó sola, con su propio canal y hora de
     fin: cambiar lo que se está viendo no puede cortarla."""

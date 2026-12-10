@@ -43,12 +43,18 @@ _WATERMARK_FONT = os.path.join(_WATERMARK_FONT_DIR, _WATERMARK_FONT_NAME)
 
 def _escape_drawtext(text: str) -> str:
     """
-    Escapa los caracteres que el propio filtro drawtext de ffmpeg interpreta
-    como parte de su sintaxis (':', ''' y '\\'). Sin esto, un nombre de canal
-    con dos puntos o un apóstrofe (poco frecuente, pero pasa) rompería el
-    filtro entero y la grabación fallaría.
+    Prepara un nombre de canal para ir dentro de `text='...'` del filtro
+    drawtext de ffmpeg. Los dos puntos y la barra invertida se escapan.
+
+    El apóstrofo NO se puede escapar con `\\'`: dentro de comillas simples la
+    barra es literal, así que `\\'` cerraba la comilla y lo que siguiera pasaba
+    a ser sintaxis del filtergraph (el nombre sale de una lista M3U de
+    terceros: `x',movie=...` colaba filtros). Se sustituye por el apóstrofo
+    tipográfico, que se ve igual y no tiene significado para ffmpeg. Los
+    caracteres de control se descartan.
     """
-    return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    limpio = "".join(c for c in text if c >= " " and c != "\x7f")
+    return limpio.replace("\\", "\\\\").replace(":", "\\:").replace("'", "’")
 
 
 # Muchos orígenes de streams IPTV/TDT (sobre todo restreams comunitarios,
@@ -189,7 +195,8 @@ class Recorder:
                 # ffmpeg lo busca junto al cwd del proceso, que se fija más
                 # abajo al lanzar Popen.
                 drawtext = (
-                    f"drawtext=fontfile={_WATERMARK_FONT_NAME}:text='{texto}':"
+                    # expansion=none: el texto es literal, sin %{...} de drawtext.
+                    f"drawtext=fontfile={_WATERMARK_FONT_NAME}:expansion=none:text='{texto}':"
                     "fontsize=18:fontcolor=white@0.8:"
                     "box=1:boxcolor=black@0.45:boxborderw=6:"
                     "x=w-text_w-16:y=h-text_h-16"

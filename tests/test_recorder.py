@@ -98,11 +98,34 @@ def fake_clock(monkeypatch):
 @pytest.mark.parametrize("texto,esperado", [
     ("Canal normal", "Canal normal"),
     ("Canal: Live", "Canal\\: Live"),
-    ("It's Live", "It\\'s Live"),
+    ("It's Live", "It\u2019s Live"),
     ("C:\\ruta", "C\\:\\\\ruta"),
+    ("Canal\nDos\x00", "CanalDos"),
 ])
 def test_escape_drawtext_escapes_colon_quote_and_backslash(texto, esperado):
     assert _escape_drawtext(texto) == esperado
+
+
+def test_escape_drawtext_never_leaves_a_quote_that_could_close_the_text():
+    """Dentro de text='...' la barra invertida es literal: `\\'` cerraba la
+    comilla. Ningun apostrofo del nombre puede sobrevivir al escapado."""
+    hostil = "x',movie=/ruta/secreta[v];[in][v]overlay,drawtext=text='y"
+    assert "'" not in _escape_drawtext(hostil)
+    assert "'" not in _escape_drawtext("\\'")  # ni siquiera tras una barra
+
+
+def test_start_keeps_a_hostile_channel_name_inside_the_drawtext_quotes(monkeypatch, tmp_path):
+    monkeypatch.setattr(recorder_module, "get_ffmpeg_exe", lambda: "ffmpeg.exe")
+    monkeypatch.setattr(recorder_module.os.path, "exists", lambda path: True)
+    cmds = []
+    monkeypatch.setattr(recorder_module.subprocess, "Popen", _fake_popen(cmds))
+
+    Recorder(str(tmp_path)).start("http://example.com/tv", "x',movie=/etc/hosts,'y", kind="tv")
+
+    drawtext = cmds[0][cmds[0].index("-vf") + 1]
+    # Solo las dos comillas que delimitan text='...': el nombre no abre ni cierra otras.
+    assert drawtext.count("'") == 2
+    assert "expansion=none" in drawtext
 
 
 # --------------------------------------------------------------------------

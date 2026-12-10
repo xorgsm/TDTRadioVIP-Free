@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QWidget
 
 from core.config import get_app_data_dir
 from core.http_limits import MAX_LOGO_BYTES, fetch_limited
-from core.logger import get_logger
+from core.logger import get_logger, redact_url
 from core.net_safety import is_safe_download_url
 from ui import palette
 from ui.catalog_labels import humanize_group, split_name_tags
@@ -160,7 +160,9 @@ def _read_logo_image(url, cache_file):
         except requests.RequestException as exc:
             # 404/429/timeouts de servidores de logos son normales; no
             # merecen un traceback entero en el log por cada uno.
-            log.debug("Logo no disponible (%s): %s", url, exc)
+            # Ni la URL ni el texto de la excepción (que la repite) van al log:
+            # pueden llevar un token o usuario:clave@.
+            log.debug("Logo no disponible (%s): %s", redact_url(url), type(exc).__name__)
             return None
         image = QImage.fromData(data)
         if image.isNull():

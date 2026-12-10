@@ -4,6 +4,19 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/).
 
 ## [Sin publicar]
 
+## [10.2.1] — 2026-12-10
+
+Versión de mantenimiento: correcciones de una revisión de código.
+
+### Fixed
+- Reproductor: si fallaba una vez al recrear el motor de VLC, quedaba inutilizable hasta reiniciar la app; ahora se recupera en la siguiente reproducción.
+- Reproducción: al cambiar de canal o parar con una grabación manual en curso, un reintento pendiente podía lanzar una reproducción anidada.
+
+### Security
+- Grabación: el nombre del canal ya no puede inyectar filtros de ffmpeg en la marca de agua.
+- Diagnóstico de streams: ya no sondea el propio equipo ni direcciones de metadatos de la nube, ni sigue redirecciones hacia ellos.
+- Las URLs de streams y logos se registran sin usuario, clave ni token.
+
 ## [10.2.0] — 2026-12-05
 
 ### Added
