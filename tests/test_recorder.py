@@ -128,6 +128,39 @@ def test_start_keeps_a_hostile_channel_name_inside_the_drawtext_quotes(monkeypat
     assert "expansion=none" in drawtext
 
 
+def _start_and_capture_cmd(monkeypatch, tmp_path, url):
+    monkeypatch.setattr(recorder_module, "get_ffmpeg_exe", lambda: "ffmpeg.exe")
+    monkeypatch.setattr(recorder_module.os.path, "exists", lambda path: False)
+    cmds = []
+    monkeypatch.setattr(recorder_module.subprocess, "Popen", _fake_popen(cmds))
+    Recorder(str(tmp_path)).start(url, "Canal", kind="tv")
+    return cmds[0]
+
+
+def test_start_sends_ffmpeg_through_the_egress_proxy_for_remote_streams(monkeypatch, tmp_path):
+    monkeypatch.setattr(recorder_module.egress_proxy, "shared_proxy_url", lambda: "http://127.0.0.1:5555")
+    cmd = _start_and_capture_cmd(monkeypatch, tmp_path, "http://example.com/tv.m3u8")
+    assert cmd[cmd.index("-http_proxy") + 1] == "http://127.0.0.1:5555"
+    assert cmd.index("-http_proxy") < cmd.index("-i")
+
+
+@pytest.mark.parametrize("url", [
+    "http://127.0.0.1:6878/ace/getstream?id=x",
+    "http://localhost:8000/live",
+    "http://[::1]:8000/live",
+])
+def test_start_skips_the_proxy_for_loopback_restreamers(monkeypatch, tmp_path, url):
+    monkeypatch.setattr(recorder_module.egress_proxy, "shared_proxy_url", lambda: "http://127.0.0.1:5555")
+    assert "-http_proxy" not in _start_and_capture_cmd(monkeypatch, tmp_path, url)
+
+
+def test_start_refuses_to_record_a_remote_stream_without_the_proxy(monkeypatch, tmp_path):
+    monkeypatch.setattr(recorder_module, "get_ffmpeg_exe", lambda: "ffmpeg.exe")
+    monkeypatch.setattr(recorder_module.egress_proxy, "shared_proxy_url", lambda: None)
+    with pytest.raises(RuntimeError, match="filtro de red"):
+        Recorder(str(tmp_path)).start("http://example.com/tv", "Canal")
+
+
 # --------------------------------------------------------------------------
 # __init__
 # --------------------------------------------------------------------------

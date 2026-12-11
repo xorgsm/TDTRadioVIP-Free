@@ -5,6 +5,7 @@ Usa el ffmpeg empaquetado con la aplicación si está disponible, y solo recurre
 al del PATH del sistema como alternativa. Esto es lo que permite que la
 grabación funcione en un PC donde ffmpeg no está instalado.
 """
+import ipaddress
 import os
 import subprocess
 import time
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Optional, Tuple
 from urllib.parse import urlsplit
 
+from core import egress_proxy
 from core.config import get_ffmpeg_exe
 from core.logger import get_logger, redact_url
 
@@ -39,6 +41,18 @@ _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _WATERMARK_FONT_DIR = r"C:\Windows\Fonts"
 _WATERMARK_FONT_NAME = "arial.ttf"
 _WATERMARK_FONT = os.path.join(_WATERMARK_FONT_DIR, _WATERMARK_FONT_NAME)
+
+
+def _host_is_loopback(host) -> bool:
+    """True si `host` es localhost o una IP de loopback literal."""
+    if not host:
+        return False
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _escape_drawtext(text: str) -> str:
@@ -148,6 +162,21 @@ class Recorder:
                 "No se encontró ffmpeg, necesario para grabar."
             )
 
+        # ffmpeg sigue por su cuenta redirecciones y segmentos HLS: un servidor
+        # remoto podría mandarlo a 127.0.0.1 o a los metadatos de la nube. Con
+        # -http_proxy todo pasa por el filtro local (core/egress_proxy.py). Si
+        # el usuario apunta a un restreamer en su propio equipo (Ace Stream...)
+        # no se usa: el proxy rechaza loopback y rompería esa grabación.
+        proxy_args = []
+        if not _host_is_loopback(urlsplit(stream_url).hostname):
+            proxy_url = egress_proxy.shared_proxy_url()
+            if not proxy_url:
+                raise RuntimeError(
+                    "No se pudo iniciar el filtro de red de las grabaciones. "
+                    "Reinicia la aplicación e inténtalo de nuevo."
+                )
+            proxy_args = ["-http_proxy", proxy_url]
+
         es_radio = kind == "radio"
         safe_name = "".join(c for c in channel_name if c.isalnum() or c in " _-").strip()
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -172,6 +201,7 @@ class Recorder:
             # solo se admite lo que necesita un stream http(s) (HLS cifrado
             # incluido) y va antes de -i para aplicarse a esa entrada.
             "-protocol_whitelist", _INPUT_PROTOCOLS,
+            *proxy_args,
             "-i", stream_url,
         ]
 

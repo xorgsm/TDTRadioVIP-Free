@@ -4,6 +4,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/).
 
 ## [Sin publicar]
 
+## [10.2.2] — 2026-12-11
+
+Versión de mantenimiento sobre la 10.2.1.
+
+### Security
+- Grabación: ffmpeg sale ahora por un proxy local que rechaza el propio equipo y las direcciones de metadatos de la nube, así que una redirección o un segmento HLS ya no pueden llevarlo allí. Las URLs de tu propio equipo (por ejemplo un restreamer local) siguen grabando.
+
+### Fixed
+- Cierre de la app: los perfiles VPN se desconectan en paralelo, con un tope de 30 s en total; antes, con varios perfiles, la ventana podía quedarse bloqueada decenas de segundos al cerrar.
+
 ## [10.2.1] — 2026-12-10
 
 Versión de mantenimiento: correcciones de una revisión de código.

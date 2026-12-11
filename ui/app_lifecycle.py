@@ -7,6 +7,9 @@ controladores (ver ui/playback_controller.py).
 
 Coder By X@R
 """
+import threading
+import time
+
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
 
@@ -36,6 +39,9 @@ from ui.toast import show_toast
 from ui.modal import run_modal
 
 log = get_logger(__name__)
+
+# Tope total para desconectar todos los perfiles VPN al cerrar la app.
+VPN_DISCONNECT_TOTAL_TIMEOUT_SECONDS = 30
 
 
 class AppLifecycle:
@@ -217,13 +223,34 @@ class AppLifecycle:
         de best-effort por perfil que nunca bloquee cerrar la app."""
         if vpn_client is None or not vpn_client.is_openvpn_installed():
             return
-        for entry in vpn_profiles.list_profiles():
-            tunnel = entry["tunnel"]
-            try:
-                if vpn_client.status(tunnel):
-                    vpn_client.disconnect(tunnel)
-            except Exception:
-                log.exception("Fallo al desconectar el perfil VPN %s al cerrar la app", tunnel)
+        # Un hilo por perfil: cada status()/disconnect() lanza subprocesos con
+        # timeout de 10 s, y en serie varios perfiles bloqueaban el hilo de la
+        # interfaz decenas de segundos al cerrar. Mientras esperan se bombean
+        # eventos (sin entrada de usuario) para que Windows no la marque como
+        # "no responde".
+        threads = [
+            threading.Thread(
+                target=self._disconnect_vpn_profile, args=(entry["tunnel"],), daemon=True,
+            )
+            for entry in vpn_profiles.list_profiles()
+        ]
+        for thread in threads:
+            thread.start()
+        deadline = time.monotonic() + VPN_DISCONNECT_TOTAL_TIMEOUT_SECONDS
+        for thread in threads:
+            while thread.is_alive() and time.monotonic() < deadline:
+                thread.join(0.05)
+                process_events_during_shutdown()
+            if thread.is_alive():
+                log.warning("La desconexión de un perfil VPN no terminó a tiempo; se sigue cerrando")
+
+    @staticmethod
+    def _disconnect_vpn_profile(tunnel: str) -> None:
+        try:
+            if vpn_client.status(tunnel):
+                vpn_client.disconnect(tunnel)
+        except Exception:
+            log.exception("Fallo al desconectar el perfil VPN %s al cerrar la app", tunnel)
 
     @staticmethod
     def _run_shutdown_step(description: str, step) -> None:
