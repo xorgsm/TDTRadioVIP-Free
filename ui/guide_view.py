@@ -27,6 +27,7 @@ Decisiones:
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from datetime import date, datetime, time, timedelta
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -50,6 +51,7 @@ _DAY_LABELS = {-1: "Ayer", 0: "Hoy", 1: "Mañana"}
 
 NO_PROGRAMMING = "Sin programación"
 MAX_PAINTED_ROWS = 60
+MAX_CACHED_ROWS = 2 * MAX_PAINTED_ROWS
 ROW_HEIGHT = 56
 RULER_HEIGHT = 34
 CHANNEL_COLUMN = 132
@@ -199,6 +201,86 @@ class GuideGrid(QAbstractScrollArea):
             self._pending_scroll_px = None
         self.viewport().update()
 
+    def _select_cell(self, hit: Tuple[int, int], *, activate: bool = False) -> None:
+        self._selected = hit
+        self.viewport().update()
+        if activate:
+            self.cell_clicked.emit(*hit)
+
+    def _ensure_selected_visible(self) -> None:
+        rect = self.cell_rect(*self._selected)
+        hbar, vbar = self.horizontalScrollBar(), self.verticalScrollBar()
+        if rect.left() < CHANNEL_COLUMN or rect.width() > self.viewport().width() - CHANNEL_COLUMN:
+            hbar.setValue(hbar.value() + rect.left() - CHANNEL_COLUMN)
+        elif rect.right() >= self.viewport().width():
+            hbar.setValue(hbar.value() + rect.right() - self.viewport().width() + 1)
+        if rect.top() < RULER_HEIGHT:
+            vbar.setValue(vbar.value() + rect.top() - RULER_HEIGHT)
+        elif rect.bottom() >= self.viewport().height():
+            vbar.setValue(vbar.value() + rect.bottom() - self.viewport().height() + 1)
+
+    def _row_with_cells(self, start: int, step: int) -> Optional[int]:
+        for index in range(start, self._view.row_count() if step > 0 else -1, step):
+            if self._view.row(index).cells:
+                return index
+        return None
+
+    def keyPressEvent(self, event):  # noqa: N802 - API de Qt
+        key = event.key()
+        navigation = (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down,
+                      Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown)
+        if key not in (*navigation, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            super().keyPressEvent(event)
+            return
+        if self._selected is None:
+            row_index = self._row_with_cells(0, 1)
+            if row_index is None:
+                event.accept()
+                return
+            cells = self._view.row(row_index).cells
+            fraction = self.horizontalScrollBar().value() / self.lane_total_width()
+            cell_index = min(range(len(cells)), key=lambda i: abs(cells[i].left - fraction))
+            self._select_cell((row_index, cell_index))
+            if key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+                self._select_cell(self._selected, activate=True)
+        elif key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self._select_cell(self._selected, activate=True)
+        else:
+            row_index, cell_index = self._selected
+            cells = self._view.row(row_index).cells
+            if key == Qt.Key_Left:
+                cell_index = max(0, cell_index - 1)
+            elif key == Qt.Key_Right:
+                cell_index = min(len(cells) - 1, cell_index + 1)
+            elif key in (Qt.Key_Home, Qt.Key_End):
+                cell_index = 0 if key == Qt.Key_Home else len(cells) - 1
+            else:
+                step = -1 if key in (Qt.Key_Up, Qt.Key_PageUp) else 1
+                distance = max(1, self.verticalScrollBar().pageStep() // ROW_HEIGHT)
+                target = row_index + step * (distance if key in (Qt.Key_PageUp, Qt.Key_PageDown) else 1)
+                target = max(0, min(self._view.row_count() - 1, target))
+                candidate = self._row_with_cells(target, step)
+                if candidate is None:
+                    candidate = self._row_with_cells(target, -step)
+                if candidate is not None and (candidate - row_index) * step > 0:
+                    cell = cells[cell_index]
+                    center = cell.left + cell.width / 2
+                    row_index = candidate
+                    cells = self._view.row(row_index).cells
+                    cell_index = min(range(len(cells)),
+                                     key=lambda i: abs(cells[i].left + cells[i].width / 2 - center))
+            self._select_cell((row_index, cell_index))
+        self._ensure_selected_visible()
+        event.accept()
+
+    def focusInEvent(self, event):  # noqa: N802 - API de Qt
+        super().focusInEvent(event)
+        self.viewport().update()
+
+    def focusOutEvent(self, event):  # noqa: N802 - API de Qt
+        super().focusOutEvent(event)
+        self.viewport().update()
+
     # ── Eventos ──
     def resizeEvent(self, event):  # noqa: N802 - API de Qt
         super().resizeEvent(event)
@@ -211,9 +293,7 @@ class GuideGrid(QAbstractScrollArea):
         if event.button() == Qt.LeftButton:
             hit = self.cell_at(event.position().toPoint())
             if hit is not None:
-                self._selected = hit
-                self.viewport().update()
-                self.cell_clicked.emit(*hit)
+                self._select_cell(hit, activate=True)
                 return
         super().mousePressEvent(event)
 
@@ -298,7 +378,7 @@ class GuideGrid(QAbstractScrollArea):
         p.setBrush(QColor(background))
         p.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
         if key == self._selected:
-            p.setPen(QPen(QColor(palette.TEXT_PRIMARY), 2))
+            p.setPen(QPen(QColor(palette.ACCENT_GUIDE if self.hasFocus() else palette.TEXT_PRIMARY), 2))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(rect.adjusted(-1, -1, 1, 1), 9, 9)
         p.setRenderHint(QPainter.Antialiasing, False)
@@ -413,7 +493,7 @@ class GuideView(QWidget):
         self._filter = "all"
         self._day = self.now().date()
         self._channels: List = []
-        self._rows: Dict[int, GuideRow] = {}
+        self._rows: OrderedDict[int, GuideRow] = OrderedDict()
         self._row_now: Optional[datetime] = None
 
         layout = QVBoxLayout(self)
@@ -497,7 +577,7 @@ class GuideView(QWidget):
         """Vuelve a filtrar los canales. Las celdas se recalculan al pintar;
         el desplazamiento vertical se conserva (acotado al nuevo rango)."""
         self._channels = [c for c in self._all_channels if self._passes_filter(c)]
-        self._rows = {}
+        self._rows.clear()
         self._row_now = self.now()
         self.grid.clear_selection()
         self.grid.update_scrollbars()
@@ -544,6 +624,10 @@ class GuideView(QWidget):
                 tvg_id=tvg_id, channel_name=getattr(channel, "name", "") or "", cells=[]
             )
             self._rows[index] = row
+            if len(self._rows) > MAX_CACHED_ROWS:
+                self._rows.popitem(last=False)
+        else:
+            self._rows.move_to_end(index)
         return row
 
     def programme_start(self, cell) -> str:
@@ -615,6 +699,6 @@ class GuideView(QWidget):
             self._sync_chips()
         # Recalcular «en emisión» es barato: solo se rehacen las filas que
         # se vuelvan a pintar.
-        self._rows = {}
+        self._rows.clear()
         self._row_now = self.now()
         self.grid.viewport().update()

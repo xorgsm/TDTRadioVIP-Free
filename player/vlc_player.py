@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QFrame
 
 from core.logger import get_logger, redact_url
 from core.net_safety import is_playable_stream_url
+from player.track_selection import adaptar_descripciones
 from player.vlc_equalizer import VLCEqualizer
 
 log = get_logger(__name__)
@@ -539,30 +540,9 @@ class VLCPlayer(QFrame):
         filtraba la lista C entera -- justo la clase de fuga de memoria de
         libVLC que este proyecto ya tuvo que arreglar una vez.
         """
-        if isinstance(descs, list):
-            # python-vlc >= 3.0.12 ya devuelve una lista de (id, nombre en
-            # bytes) y libera la lista nativa por su cuenta.
-            return [
-                (ident, nombre.decode("utf-8", "replace") if isinstance(nombre, bytes) and nombre
-                 else (nombre or str(ident)))
-                for ident, nombre in descs
-            ]
-        tracks = []
-        node = descs
-        while node:
-            try:
-                item = node.contents
-            except ValueError:
-                break
-            nombre = item.name.decode("utf-8", "replace") if item.name else str(item.id)
-            tracks.append((item.id, nombre))
-            node = item.next
-        if descs:
-            try:
-                vlc.libvlc_track_description_list_release(descs)
-            except Exception:
-                log.warning("No se pudo liberar la lista de descripciones de pistas", exc_info=True)
-        return tracks
+        return adaptar_descripciones(
+            descs, lambda lista: vlc.libvlc_track_description_list_release(lista), log
+        )
 
     def audio_tracks(self):
         """Lista de (id, nombre) de pistas de audio disponibles en el stream actual."""

@@ -1,13 +1,18 @@
 """Inicialización compartida de las ediciones VIP y Free de la aplicación."""
 from __future__ import annotations
 
+import logging
 import sys
 
 from PySide6.QtCore import QTranslator
 from PySide6.QtGui import QFont, QFontDatabase, QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from core.config import APP_VERSION, get_font_paths, get_icon_path, load_settings, pin_session_profile
+from core.config import (
+    APP_VERSION, PROFILES_DIR_NAME, get_app_data_dir, get_font_paths, get_icon_path,
+    load_settings, pin_session_profile,
+)
+from core.json_store import recover_pending_transactions
 from core.single_instance import SingleInstanceGuard
 from player.vlc_player import vlc_disponible_al_arrancar
 from ui import palette
@@ -92,6 +97,13 @@ def _create_application(instance_key: str) -> tuple[QApplication, QIcon, SingleI
     app.installTranslator(app._standard_buttons_translator)
     _register_app_font()
     _apply_font_rendering(app)
+    data_dir = get_app_data_dir()
+    profiles_dir = data_dir / PROFILES_DIR_NAME
+    try:
+        profile_dirs = [path for path in profiles_dir.iterdir() if path.is_dir()] if profiles_dir.exists() else []
+        recover_pending_transactions([data_dir, *profile_dirs])
+    except Exception:  # la recuperación nunca debe impedir el arranque
+        logging.getLogger(__name__).error("Falló la recuperación de restauraciones pendientes", exc_info=True)
     settings = load_settings()
     palette.apply_theme(settings.get("theme_mode", "dark"))
     app.setStyleSheet(build_style(

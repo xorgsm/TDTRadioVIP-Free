@@ -40,13 +40,17 @@ def test_backup_includes_recordings_reminders_and_recurring_rules(tmp_path, monk
     profile_data.mkdir()
 
     (profile_data / "epg_recordings.json").write_text(
-        json.dumps([{"tvg_id": "la1", "title": "Telediario"}]), encoding="utf-8"
+        json.dumps([{"tvg_id": "la1", "channel_name": "La 1", "channel_url": "https://tv",
+                     "title": "Telediario", "start": "20260824120000", "stop": "20260824130000"}]),
+        encoding="utf-8"
     )
     (profile_data / "epg_reminders.json").write_text(
-        json.dumps([{"tvg_id": "la1", "title": "Telediario"}]), encoding="utf-8"
+        json.dumps([{"tvg_id": "la1", "channel_name": "La 1", "title": "Telediario",
+                     "start": "20260824120000"}]), encoding="utf-8"
     )
     (profile_data / "recurring_recordings.json").write_text(
-        json.dumps([{"tvg_id": "la1", "days": [0, 1]}]), encoding="utf-8"
+        json.dumps([{"id": "rule-1", "channel_name": "La 1", "channel_url": "https://tv",
+                     "days": [0, 1]}]), encoding="utf-8"
     )
     (profile_data / "recurring_recordings_sync.json").write_text(
         json.dumps({"rule-1": "2026-08-24"}), encoding="utf-8"
@@ -62,7 +66,7 @@ def test_backup_includes_recordings_reminders_and_recurring_rules(tmp_path, monk
     backup.export_backup(str(archive))
     payload = json.loads(archive.read_text(encoding="utf-8"))
 
-    assert payload["epg_recordings"] == [{"tvg_id": "la1", "title": "Telediario"}]
+    assert payload["epg_recordings"][0]["title"] == "Telediario"
     assert payload["recurring_recordings_sync"] == {"rule-1": "2026-08-24"}
     assert payload["hidden_tv_channels"] == ["Canal oculto"]
 
@@ -192,3 +196,42 @@ def test_import_keeps_valid_http_urls_and_empty_values(tmp_path, monkeypatch):
     assert saved["tv_playlist_url"] == ""
     assert saved["recordings_dir"] is None
     assert saved["ajuste_desconocido"] == {"a": 1}
+
+
+@pytest.mark.parametrize("section,value", [
+    ("settings", []),
+    ("favorites", [42]),
+    ("history", [{"type": "tv", "name": 42}]),
+    ("custom_tv_channels", [{"name": "TV", "url": 42}]),
+    ("custom_radio_stations", [{"name": "Radio", "url": [], "bitrate": 0}]),
+    ("hidden_tv_channels", [42]),
+    ("hidden_radio_stations", [{}]),
+    ("tv_channels_failcount", {"TV": []}),
+    ("radio_stations_failcount", {"Radio": True}),
+    ("stream_health", {"streams": [42]}),
+    ("torrent_history", [{"name": "archivo", "path": 42}]),
+    ("epg_recordings", [{"tvg_id": "la1"}]),
+    ("epg_reminders", [{"tvg_id": "la1"}]),
+    ("recurring_recordings", [{"id": "1", "channel_name": "TV", "channel_url": "url", "days": ["lunes"]}]),
+    ("recurring_recordings_sync", {"1": []}),
+])
+def test_import_rejects_invalid_sections_without_writing(tmp_path, monkeypatch, section, value):
+    app_data = tmp_path / "app"
+    profile_data = tmp_path / "profile"
+    app_data.mkdir()
+    profile_data.mkdir()
+    existing = app_data / "settings.json"
+    existing.write_text('{"volume": 10}', encoding="utf-8")
+    monkeypatch.setattr(backup, "get_app_data_dir", lambda: app_data)
+    monkeypatch.setattr(backup, "get_profile_data_dir", lambda: profile_data)
+    archive = tmp_path / "backup.json"
+    payload = {"app": "TDT & Radio VIP", "backup_format_version": backup.BACKUP_FORMAT_VERSION,
+               "settings": {"volume": 20}, "favorites": [{"type": "tv", "name": "TV"}]}
+    payload[section] = value
+    archive.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=section):
+        backup.import_backup(str(archive))
+
+    assert existing.read_text(encoding="utf-8") == '{"volume": 10}'
+    assert list(profile_data.iterdir()) == []

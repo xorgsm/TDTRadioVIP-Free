@@ -17,7 +17,7 @@ from core.channels import Channel
 from core.epg import Programme, _prepare_guide, channel_key
 from ui import palette
 from ui.guide_view import (
-    GUIDE_FILTERS, MAX_PAINTED_ROWS, NO_PROGRAMMING, GuideView, now_cell_colors,
+    GUIDE_FILTERS, MAX_CACHED_ROWS, MAX_PAINTED_ROWS, NO_PROGRAMMING, GuideView, now_cell_colors,
 )
 
 NOW = datetime(2026, 11, 20, 21, 10)
@@ -100,6 +100,69 @@ def test_clicking_a_cell_emits_programme_selected_with_channel_data(app):
         QTest.mouseClick(view.grid.viewport(), Qt.LeftButton, Qt.NoModifier,
                          QPoint(10, rect.center().y()))
         assert len(received) == 1
+    finally:
+        view.close()
+
+
+def test_keyboard_navigation_activation_and_scrolling(app):
+    channels = [Channel(name=f"Canal {i}", url=f"u{i}", tvg_id=f"C{i}.es") for i in range(10)]
+    guide = _guide({
+        f"C{i}.es": [
+            _prog(f"{i}-primero", NOW.replace(hour=1, minute=0), NOW.replace(hour=2, minute=0),
+                  tvg=f"C{i}.es"),
+            _prog(f"{i}-último", NOW.replace(hour=22, minute=0), NOW.replace(hour=23, minute=0),
+                  tvg=f"C{i}.es"),
+        ] for i in range(10) if i != 1
+    })
+    view = _view(channels, guide, size=(450, 319))
+    try:
+        grid = view.grid
+        grid.setFocus()
+        received = []
+        view.programme_selected.connect(received.append)
+        QTest.keyClick(grid, Qt.Key_Home)
+        QTest.keyClick(grid, Qt.Key_Home)
+        QTest.keyClick(grid, Qt.Key_Left)
+        QTest.keyClick(grid, Qt.Key_Up)
+        assert grid._selected == (0, 0)
+        assert grid.cell_rect(0, 0).left() >= grid.lane_left()
+        QTest.keyClick(grid, Qt.Key_Return)
+        assert received[-1]["title"] == "0-primero"
+        QTest.keyClick(grid, Qt.Key_Right)
+        QTest.keyClick(grid, Qt.Key_Right)
+        assert grid._selected == (0, 1)
+        assert grid.cell_rect(0, 1).right() < grid.viewport().width()
+        QTest.keyClick(grid, Qt.Key_Down)
+        assert grid._selected == (2, 1)
+        QTest.keyClick(grid, Qt.Key_Space)
+        assert received[-1]["title"] == "2-último"
+        QTest.keyClick(grid, Qt.Key_PageDown)
+        QTest.keyClick(grid, Qt.Key_PageDown)
+        QTest.keyClick(grid, Qt.Key_Down)
+        assert grid._selected == (9, 1)
+        assert grid.cell_rect(9, 1).bottom() < grid.viewport().height()
+        QTest.keyClick(grid, Qt.Key_PageUp)
+        QTest.keyClick(grid, Qt.Key_PageUp)
+        QTest.keyClick(grid, Qt.Key_PageUp)
+        QTest.keyClick(grid, Qt.Key_PageUp)
+        QTest.keyClick(grid, Qt.Key_Home)
+        assert grid._selected == (0, 0)
+        QTest.keyClick(grid, Qt.Key_End)
+        assert grid._selected == (0, 1)
+        assert len(received) == 2
+    finally:
+        view.close()
+
+
+def test_keyboard_on_empty_grid_does_not_activate(app):
+    view = _view([_la1()], {})
+    try:
+        received = []
+        view.programme_selected.connect(received.append)
+        QTest.keyClick(view.grid, Qt.Key_Down)
+        QTest.keyClick(view.grid, Qt.Key_Return)
+        assert view.grid._selected is None
+        assert received == []
     finally:
         view.close()
 
@@ -342,5 +405,45 @@ def test_set_guide_and_channels_refresh_rows(app):
         view.set_guide(_la1_guide())
         assert [c.title for c in view.row(0).cells] == ["Telediario 2", "Cine: El Ministerio"]
         assert view.current_day() == date(2026, 11, 20)
+    finally:
+        view.close()
+
+
+def test_row_cache_is_bounded_and_rebuilds_evicted_rows(app):
+    channels = [_la1()] + [
+        Channel(name=f"Canal {i}", url=f"http://canal{i}", group="General", tvg_id="")
+        for i in range(3000)
+    ]
+    view = GuideView(channels, _la1_guide(), clock=lambda: NOW)
+    try:
+        original = view.row(0)
+        for i in range(1, MAX_CACHED_ROWS):
+            view.row(i)
+        assert view.row(0) is original  # Un acceso actualiza el orden LRU.
+        view.row(MAX_CACHED_ROWS)
+        assert 0 in view._rows
+        assert 1 not in view._rows
+
+        for i in range(MAX_CACHED_ROWS + 1, len(channels)):
+            view.row(i)
+            assert len(view._rows) <= MAX_CACHED_ROWS
+        assert 0 not in view._rows
+        rebuilt = view.row(0)
+        assert rebuilt == original
+        assert rebuilt is not original
+        assert len(view._rows) == MAX_CACHED_ROWS
+    finally:
+        view.close()
+
+
+def test_refresh_invalidates_cached_rows(app):
+    view = GuideView([_la1()], _la1_guide(), clock=lambda: NOW)
+    try:
+        original = view.row(0)
+        view.refresh()
+        assert not view._rows
+        rebuilt = view.row(0)
+        assert rebuilt == original
+        assert rebuilt is not original
     finally:
         view.close()

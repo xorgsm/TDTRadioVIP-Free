@@ -11,11 +11,18 @@ todo eso desde cero.
 Coder By X@R
 """
 import json
+from dataclasses import fields
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from core.config import DEFAULT_SETTINGS, get_app_data_dir, get_profile_data_dir, APP_VERSION
 from core.json_store import replace_json_files_atomically, write_json_atomic
+from core import channels, epg_reminders, radio, recording_schedule, recurring_recordings
+
+try:
+    from core import torrent_history
+except ImportError:  # edición Free: los torrents son un módulo privado
+    torrent_history = None
 
 BACKUP_FORMAT_VERSION = 1
 MAX_BACKUP_BYTES = 100 * 1024 * 1024
@@ -120,6 +127,102 @@ def sanitize_imported_settings(settings: dict) -> dict:
     return clean
 
 
+def _lista_textos(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _entrada_reproduccion(item: object) -> bool:
+    """Mismo criterio que favorites/history al cargar: dict con type y name.
+
+    El resto de campos (folder, alternate_urls, play_count...) los normalizan
+    esos módulos al cargar, para tolerar copias importadas a mano; aquí no se
+    rechaza una copia entera por ellos.
+    """
+    return isinstance(item, dict) and all(
+        isinstance(item.get(k), str) and item[k] for k in ("type", "name")
+    )
+
+def _emisora_valida(item: object) -> bool:
+    if not isinstance(item, dict):
+        return False
+    try:
+        station = radio.Station(**item)
+    except TypeError:
+        return False
+    return (
+        all(isinstance(getattr(station, k), str) for k in
+            ("name", "url", "favicon", "tags", "country"))
+        and bool(station.name) and bool(station.url)
+        and type(station.bitrate) is int and _lista_textos(station.alternate_urls)
+    )
+
+
+def _modelo_valido(item: object, cls: type, validator=None) -> bool:
+    if not isinstance(item, dict):
+        return False
+    try:
+        instance = cls(**item)
+        if validator is not None:
+            return validator(instance) is not False
+        return all(type(getattr(instance, field.name)) is str for field in fields(instance))
+    except (TypeError, ValueError):
+        return False
+
+
+def _salud_valida(value: dict) -> bool:
+    streams = value.get("streams")
+    return (
+        isinstance(streams, list)
+        and ("version" not in value or type(value["version"]) is int)
+        and all(
+            isinstance(stream, dict)
+            and all(isinstance(stream.get(k), str) and stream[k] for k in ("kind", "url"))
+            and all(k not in stream or isinstance(stream[k], str)
+                    for k in ("status", "checked_at", "error"))
+            and all(k not in stream or type(stream[k]) is int for k in ("latency_ms", "http_status"))
+            and ("history" not in stream or (
+                isinstance(stream["history"], list)
+                and all(isinstance(event, dict) for event in stream["history"])
+            ))
+            for stream in streams
+        )
+    )
+
+
+def _seccion_valida(key: str, value: object) -> bool:
+    if not isinstance(value, dict if key in _CLAVES_DICT else list):
+        return False
+    if key == "settings":
+        return True
+    if key == "stream_health":
+        return _salud_valida(value)
+    if key == "recurring_recordings_sync":
+        return all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
+    if key in ("tv_channels_failcount", "radio_stations_failcount"):
+        return all(isinstance(k, str) and type(v) is int for k, v in value.items())
+    if key in ("hidden_tv_channels", "hidden_radio_stations"):
+        return _lista_textos(value)
+    validators = {
+        "favorites": _entrada_reproduccion,
+        "history": _entrada_reproduccion,
+        "custom_tv_channels": lambda item: channels._channel_from_dict(item) is not None,
+        "custom_radio_stations": _emisora_valida,
+        "torrent_history": (
+            torrent_history._is_valid_entry if torrent_history is not None
+            else lambda item: isinstance(item, dict)
+            and all(isinstance(item.get(k, ''), str) for k in ('name', 'path'))
+        ),
+        "epg_recordings": lambda item: _modelo_valido(
+            item, recording_schedule.ScheduledRecording, recording_schedule._is_valid
+        ),
+        "epg_reminders": lambda item: _modelo_valido(item, epg_reminders.Reminder),
+        "recurring_recordings": lambda item: _modelo_valido(
+            item, recurring_recordings.RecurringRule, recurring_recordings._validate_rule
+        ),
+    }
+    return all(validators[key](item) for item in value)
+
+
 def import_backup(origen: str) -> list[str]:
     """
     Restaura un backup generado por export_backup(), sobrescribiendo los
@@ -148,17 +251,16 @@ def import_backup(origen: str) -> list[str]:
     ):
         raise ValueError("Ese archivo no es una copia de seguridad de TDT & Radio VIP.")
 
+    for key in (*_ARCHIVOS_GLOBALES.values(), *_ARCHIVOS_PERFIL.values()):
+        if key not in datos:
+            continue
+        if not _seccion_valida(key, datos[key]):
+            raise ValueError(f"La sección {key!r} no tiene un tipo válido.")
+
     files = (
         *((n, c, get_app_data_dir()) for n, c in _ARCHIVOS_GLOBALES.items()),
         *((n, c, get_profile_data_dir()) for n, c in _ARCHIVOS_PERFIL.items()),
     )
-    for _file_name, key, _directory in files:
-        if key not in datos:
-            continue
-        expected_type = dict if key in _CLAVES_DICT else list
-        if not isinstance(datos[key], expected_type):
-            raise ValueError(f"La sección {key!r} no tiene un tipo válido.")
-
     values: dict[Path, object] = {}
     restored: list[str] = []
     for file_name, key, directory in files:

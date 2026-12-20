@@ -134,12 +134,18 @@ class Recorder:
 
     def _log_tail(self, max_chars: int = 600) -> str:
         """Últimas líneas del log de ffmpeg, para mostrar en el aviso de error."""
-        if not self.current_log or not self.current_log.exists():
+        if not self.current_log:
             return ""
         try:
-            texto = self.current_log.read_text(encoding="utf-8", errors="ignore")
+            with self.current_log.open("rb") as archivo:
+                # UTF-8 ocupa como máximo cuatro bytes por carácter.
+                max_bytes = 4 * max_chars + 4
+                archivo.seek(0, os.SEEK_END)
+                archivo.seek(max(0, archivo.tell() - max_bytes))
+                texto = archivo.read(max_bytes).decode("utf-8", errors="ignore")
         except OSError:
             return ""
+        texto = texto.replace("\r\n", "\n").replace("\r", "\n")
         return texto[-max_chars:].strip()
 
     def start(self, stream_url: str, channel_name: str, kind: str = "tv") -> Path:

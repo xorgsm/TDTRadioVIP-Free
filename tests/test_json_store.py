@@ -15,12 +15,15 @@ tests fijan las tres garantías que el módulo promete en sus docstrings:
 """
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from core.json_store import (
     read_json,
+    recover_pending_transactions,
     replace_json_files_atomically,
     write_json_atomic,
 )
@@ -303,3 +306,75 @@ def test_ida_y_vuelta_conserva_el_valor(tmp_path, valor):
     destino = tmp_path / "v.json"
     write_json_atomic(destino, valor)
     assert read_json(destino, object()) == valor
+
+
+def test_recuperacion_tras_terminacion_brusca(tmp_path):
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    write_json_atomic(a, "antiguo")
+    write_json_atomic(b, "antiguo")
+    script = """
+import os
+import sys
+from pathlib import Path
+from core.json_store import replace_json_files_atomically
+
+real_replace = os.replace
+count = 0
+def interrumpir(src, dst):
+    global count
+    real_replace(src, dst)
+    if str(dst).endswith(('a.json', 'b.json')):
+        count += 1
+        if count == 1:
+            os._exit(17)
+os.replace = interrumpir
+base = Path(sys.argv[1])
+replace_json_files_atomically({base / 'a.json': 'nuevo', base / 'b.json': 'nuevo'})
+"""
+    resultado = subprocess.run([sys.executable, "-c", script, str(tmp_path)], check=False)
+    assert resultado.returncode == 17
+    recover_pending_transactions([tmp_path])
+    assert read_json(a, None) == read_json(b, None) == "antiguo"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.json", "b.json"]
+    recover_pending_transactions([tmp_path])
+
+
+def test_recuperacion_diario_corrupto_no_bloquea_y_lo_aparta(tmp_path):
+    diario = tmp_path / ".restore-transaction-prueba.journal"
+    temporal = tmp_path / "preparado.tmp"
+    diario.write_text("{", encoding="utf-8")
+    temporal.write_text("x", encoding="utf-8")
+    recover_pending_transactions([tmp_path])  # no debe lanzar
+    assert not diario.exists()
+    assert (tmp_path / ".restore-transaction-prueba.journal.corrupt").read_text(encoding="utf-8") == "{"
+    assert temporal.exists()  # no se borra nada que no se pueda identificar
+
+
+def test_recuperacion_pendiente_con_copia_ausente_no_lanza_y_conserva_diario(tmp_path):
+    destino = tmp_path / "a.json"
+    destino.write_text('"nuevo"', encoding="utf-8")
+    diario = tmp_path / ".restore-transaction-prueba.journal"
+    diario.write_text(json.dumps({
+        "state": "pending",
+        "items": [{"destination": str(destino), "temporary": str(tmp_path / "t.tmp"),
+                   "backup": str(tmp_path / "no_existe.bak")}],
+    }), encoding="utf-8")
+    recover_pending_transactions([tmp_path])  # no debe lanzar
+    assert diario.exists()  # se reintentará en el siguiente arranque
+
+
+def test_recuperacion_transaccion_completa_conserva_destinos(tmp_path):
+    destino = tmp_path / "a.json"
+    temporal = tmp_path / "preparado.tmp"
+    copia = tmp_path / "original.bak"
+    diario = tmp_path / ".restore-transaction-prueba.journal"
+    destino.write_text('"nuevo"', encoding="utf-8")
+    temporal.write_text('"nuevo"', encoding="utf-8")
+    copia.write_text('"antiguo"', encoding="utf-8")
+    diario.write_text(json.dumps({
+        "state": "complete",
+        "items": [{"destination": str(destino), "temporary": str(temporal), "backup": str(copia)}],
+    }), encoding="utf-8")
+    recover_pending_transactions([tmp_path])
+    assert read_json(destino, None) == "nuevo"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.json"]

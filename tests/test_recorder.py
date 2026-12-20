@@ -409,6 +409,65 @@ def test_stop_clears_stopping_flag_even_if_waiting_raises(tmp_path):
 # check_early_failure()
 # --------------------------------------------------------------------------
 
+@pytest.mark.parametrize("contenido", [
+    b"",
+    b"  log corto\r\nsegunda linea\r  ",
+    b"x" * 100000 + b"\r\n  final del log  \r\n",
+    ("x" * 10000 + "😀" * 602 + " fin ").encode("utf-8"),
+], ids=["vacio", "corto_con_cr_y_crlf", "grande", "utf8_multibyte"])
+def test_log_tail_matches_text_read_for_various_logs(tmp_path, contenido):
+    rec = Recorder(str(tmp_path))
+    rec.current_log = tmp_path / "ffmpeg.log"
+    rec.current_log.write_bytes(contenido)
+
+    esperado = rec.current_log.read_text(encoding="utf-8", errors="ignore")[-600:].strip()
+    assert rec._log_tail() == esperado
+
+
+def test_log_tail_reads_only_a_bounded_part_of_a_large_log(tmp_path, monkeypatch):
+    rec = Recorder(str(tmp_path))
+    rec.current_log = tmp_path / "ffmpeg.log"
+    rec.current_log.write_bytes(b"x" * 100000)
+    abrir = Path.open
+    lecturas = []
+
+    class ArchivoObservado:
+        def __init__(self, archivo):
+            self.archivo = archivo
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.archivo.close()
+
+        def seek(self, *args):
+            return self.archivo.seek(*args)
+
+        def tell(self):
+            return self.archivo.tell()
+
+        def read(self, size):
+            lecturas.append((self.archivo.tell(), size))
+            return self.archivo.read(size)
+
+    monkeypatch.setattr(Path, "open", lambda path, *args, **kwargs: ArchivoObservado(abrir(path, *args, **kwargs)))
+    assert rec._log_tail() == "x" * 600
+    assert lecturas == [(100000 - 2404, 2404)]
+
+
+def test_log_tail_returns_empty_for_missing_log_and_io_error(tmp_path, monkeypatch):
+    rec = Recorder(str(tmp_path))
+    rec.current_log = tmp_path / "ffmpeg.log"
+    assert rec._log_tail() == ""
+
+    def error(*args, **kwargs):
+        raise OSError("error de lectura")
+
+    monkeypatch.setattr(Path, "open", error)
+    assert rec._log_tail() == ""
+
+
 def test_check_early_failure_returns_none_when_no_process():
     rec = Recorder.__new__(Recorder)
     rec.process = None

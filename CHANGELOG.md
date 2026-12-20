@@ -4,6 +4,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/).
 
 ## [Sin publicar]
 
+## [10.3.0]
+
+### Added
+- Navegación con teclado en la guía y estados con botón Reintentar en podcasts.
+
+### Fixed
+- Copias de seguridad: se validan las secciones antes de restaurar y se recuperan restauraciones interrumpidas.
+- Grabación: lectura acotada del final del log de ffmpeg.
+- Guía: límite de memoria al procesar XMLTV.
+
 ## [10.2.2] — 2026-12-11
 
 Versión de mantenimiento sobre la 10.2.1.

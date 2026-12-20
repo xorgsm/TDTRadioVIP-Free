@@ -18,6 +18,7 @@ ambos lados (tvg-id de la lista Y id/display-name del XMLTV) a una misma
 forma comparable para que el emparejamiento funcione entre fuentes
 distintas.
 """
+import logging
 import re
 import time
 import unicodedata
@@ -39,6 +40,11 @@ from core.safe_xml import iter_top_level_elements
 # patológicos, no un enlace lento pero constante.
 EPG_TIMEOUT = (4, 15)
 EPG_DEADLINE_SECONDS = 900
+
+# Máximo global de programas que esperan la declaración de su canal.
+MAX_PROGRAMMES_WITHOUT_CHANNEL = 10000
+
+logger = logging.getLogger(__name__)
 
 CACHE_FILE = "epg_cache.json"
 CACHE_TTL_SECONDS = 6 * 3600
@@ -228,6 +234,8 @@ def _parse_xmltv(content: bytes, wanted: Optional[FrozenSet[str]]) -> Dict[str, 
     # XMLTV declara los <channel> antes que los <programme>; si alguna guía
     # no lo hace, sus programas esperan aquí a conocer todas las claves.
     sin_canal: Dict[str, List[Programme]] = {}
+    pendientes = 0
+    descartados = 0
 
     def registrar(channel_id: str, programme: Programme) -> None:
         claves = claves_por_id_crudo.get(channel_id) or {channel_key(channel_id)}
@@ -248,8 +256,15 @@ def _parse_xmltv(content: bytes, wanted: Optional[FrozenSet[str]]) -> Dict[str, 
             claves.discard("")
             if claves:
                 claves_por_id_crudo[raw_id] = claves
+                programmes = sin_canal.pop(raw_id, [])
+                pendientes -= len(programmes)
+                for programme in programmes:
+                    registrar(raw_id, programme)
         elif element.tag == "programme":
             channel_id = element.get("channel", "")
+            if channel_id not in claves_por_id_crudo and pendientes >= MAX_PROGRAMMES_WITHOUT_CHANNEL:
+                descartados += 1
+                continue
             title_el = element.find("title")
             desc_el = element.find("desc")
             programme = Programme(
@@ -265,10 +280,16 @@ def _parse_xmltv(content: bytes, wanted: Optional[FrozenSet[str]]) -> Dict[str, 
                 registrar(channel_id, programme)
             else:
                 sin_canal.setdefault(channel_id, []).append(programme)
+                pendientes += 1
 
     for channel_id, programmes in sin_canal.items():
         for programme in programmes:
             registrar(channel_id, programme)
+    if descartados:
+        logger.warning(
+            "XMLTV: descartados %d programas anteriores a su canal por superar el límite de %d pendientes",
+            descartados, MAX_PROGRAMMES_WITHOUT_CHANNEL,
+        )
     return guide
 
 

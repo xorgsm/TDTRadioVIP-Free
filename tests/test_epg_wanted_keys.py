@@ -61,6 +61,49 @@ def test_fetch_epg_without_wanted_keys_keeps_every_channel(app_dir, get):
     assert set(guide) == {"la1", "antena3", "cuatro"}
 
 
+def test_disordered_xmltv_resolves_aliases_within_pending_limit():
+    programmes = "".join(
+        f'<programme channel="id-{i}"><title>Programa {i}</title></programme>'
+        for i in range(500)
+    )
+    channels = "".join(
+        f'<channel id="id-{i}"><display-name>Canal {i}</display-name></channel>'
+        for i in range(500)
+    )
+    content = f"<tv>{programmes}{channels}</tv>".encode()
+
+    guide = epg._parse_xmltv(content, frozenset({"canal42", "canal499"}))
+
+    assert {key: [p.title for p in value] for key, value in guide.items()} == {
+        "canal42": ["Programa 42"],
+        "canal499": ["Programa 499"],
+    }
+
+
+def test_disordered_xmltv_caps_pending_programmes_and_reuses_space(monkeypatch, caplog):
+    monkeypatch.setattr(epg, "MAX_PROGRAMMES_WITHOUT_CHANNEL", 7)
+    programme_factory = Mock(wraps=epg.Programme)
+    monkeypatch.setattr(epg, "Programme", programme_factory)
+    programmes = "".join(
+        f'<programme channel="id-{i}"><title>Programa {i}</title></programme>'
+        for i in range(2000)
+    )
+    content = (
+        f"<tv>{programmes}"
+        '<channel id="id-0"><display-name>Canal elegido</display-name></channel>'
+        '<programme channel="otro"><title>Después</title></programme>'
+        '<channel id="otro"><display-name>Otro canal</display-name></channel>'
+        '<programme channel="id-0"><title>Ordenado</title></programme></tv>'
+    ).encode()
+
+    guide = epg._parse_xmltv(content, frozenset({"canalelegido", "otrocanal"}))
+
+    assert programme_factory.call_count == 9  # 7 pendientes, 1 reutilizado y 1 con canal conocido
+    assert [p.title for p in guide["canalelegido"]] == ["Programa 0", "Ordenado"]
+    assert [p.title for p in guide["otrocanal"]] == ["Después"]
+    assert "descartados 1993 programas" in caplog.text
+
+
 def test_cache_is_reused_when_wanted_keys_are_a_subset(app_dir, get):
     fetch_epg(URL, wanted_keys={"la1", "antena3"})
 

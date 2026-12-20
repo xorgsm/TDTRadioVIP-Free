@@ -21,7 +21,7 @@ APP_ORG = "CoderByXOR"
 # carpeta propia, para poder probarla junto a 7.5.11 sin modificar sus datos.
 APP_DATA_NAME = "TDTRadioVIP_7.6.0"
 LEGACY_APP_ORG = "CoderByXOR"
-APP_VERSION = "10.2.2"
+APP_VERSION = "10.3.0"
 # Correo al que el cliente envía su ID de equipo para pedir el código de
 # activación. Centralizado aquí para no tener que buscarlo por el código
 # si algún día cambia.
@@ -44,6 +44,7 @@ DEFAULT_SETTINGS = {
     "volume": 80,
     "recordings_dir": None,
     "downloads_dir": None,
+    "torrent_interfaz": "",
     # "tv_playlist_url" es una anulación manual para usuarios avanzados: si
     # está vacía (el caso normal), la URL se construye a partir de
     # "tv_country_code" — ver core/channels.playlist_url_for(). Se deja vacía

@@ -13,6 +13,10 @@ from PySide6.QtWidgets import (
 )
 
 from core import config as cfg
+try:
+    from core.torrent_client import enumerar_interfaces
+except ImportError:  # edición Free: los torrents son un módulo privado
+    enumerar_interfaces = None
 from ui import palette
 from ui.style import ACCENT_PRESETS, DEFAULT_ACCENT
 from ui.visual import set_surface
@@ -81,6 +85,29 @@ class SettingsDialog(QDialog):
         rec_row.addWidget(browse_btn)
         form_grab.addRow("Carpeta de grabaciones:", rec_row)
         content_layout.addWidget(panel_grab)
+
+        self.torrent_interfaz_combo = None
+        if enumerar_interfaces is not None:  # en la edición Free los torrents no existen
+            panel_torrents, form_torrents = _panel("Descargas y torrents")
+            self.torrent_interfaz_combo = QComboBox()
+            self.torrent_interfaz_combo.addItem("Cualquiera", "")
+            for identificador, nombre, ip in enumerar_interfaces():
+                pista = " (posible VPN)" if any(
+                    marca in f"{nombre} {identificador}".lower()
+                    for marca in ("tap", "wintun", "openvpn", "wireguard", "tun")
+                ) else ""
+                self.torrent_interfaz_combo.addItem(f"{nombre} — {ip}{pista}", identificador)
+            elegida = self.settings.get("torrent_interfaz", "")
+            indice = self.torrent_interfaz_combo.findData(elegida)
+            if indice < 0 and elegida:
+                self.torrent_interfaz_combo.addItem(f"{elegida} (no disponible)", elegida)
+                indice = self.torrent_interfaz_combo.count() - 1
+            self.torrent_interfaz_combo.setCurrentIndex(max(0, indice))
+            form_torrents.addRow("Vincular torrents a una interfaz de red:", self.torrent_interfaz_combo)
+            aviso = QLabel("El cambio se aplica al volver a abrir la aplicación.")
+            aviso.setWordWrap(True)
+            form_torrents.addRow(aviso)
+            content_layout.addWidget(panel_torrents)
 
         panel_maintenance, form_maintenance = _panel("Mantenimiento automático")
         self.auto_backup_check = QCheckBox("Crear copias de seguridad automáticamente")
@@ -336,6 +363,8 @@ class SettingsDialog(QDialog):
         self._reload_perfil_combo("Default")
 
     def get_settings(self) -> dict:
+        if self.torrent_interfaz_combo is not None:
+            self.settings["torrent_interfaz"] = self.torrent_interfaz_combo.currentData() or ""
         self.settings["tv_country_code"] = self.tv_country_combo.currentData()
         self.settings["tv_playlist_url"] = self.tv_url_input.text().strip()
         self.settings["radio_country_code"] = self.radio_country_combo.currentData()
