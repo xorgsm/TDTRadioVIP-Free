@@ -1,21 +1,19 @@
 """Diálogo "Añadir lista pública de TV…": la lista de un país sin pegar URLs."""
 from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QVBoxLayout
 
+from core import public_sources
 from ui.visual import set_surface
 
-from ui.dialogs._common import _fill_country_combo, _header, _panel
+from ui.dialogs._common import _header, _panel
 
 
 class AddPublicTvListDialog(QDialog):
     """
-    Añadir la lista pública de TV de un país sin tener que buscar ni pegar
-    ninguna URL a mano -- a diferencia de ImportPlaylistDialog, aquí el
-    origen no lo escribe el usuario: se construye con
-    core.channels.playlist_url_for(código_país), la misma función que ya
-    usa CatalogLoadController para la lista del país configurado en
-    Preferencias. Pensado para el caso de "se me vaciaron los canales de
-    un país con el tiempo" o "quiero añadir canales de otro país además
-    del mío" sin salir de la app.
+    Añadir una lista pública de TV (por país, categoría, idioma o región)
+    sin buscar ni pegar ninguna URL -- a diferencia de ImportPlaylistDialog,
+    aquí el origen no lo escribe el usuario: sale del catálogo curado de
+    core.public_sources, que para un país es la misma URL que usa
+    CatalogLoadController con el país configurado en Preferencias.
     """
 
     def __init__(self, parent=None):
@@ -29,15 +27,21 @@ class AddPublicTvListDialog(QDialog):
         root.setContentsMargins(20, 18, 20, 18)
         root.addLayout(_header(
             "Añadir lista pública de TV",
-            "Elige un país y se añadirán a tu lista personalizada todos los "
-            "canales de su lista pública (iptv-org), sin duplicar los que ya "
-            "tengas. No hace falta buscar ni pegar ninguna URL.",
+            "Elige un país, una categoría, un idioma o una región y se "
+            "añadirán a tu lista personalizada los canales de su lista "
+            "pública (iptv-org), sin duplicar los que ya tengas. No hace "
+            "falta buscar ni pegar ninguna URL.",
         ))
 
-        panel, form = _panel("País")
-        self.country_combo = QComboBox()
-        _fill_country_combo(self.country_combo, "ES")
-        form.addRow("Lista de:", self.country_combo)
+        panel, form = _panel("Lista")
+        self.kind_combo = QComboBox()
+        for kind, label in public_sources.KIND_LABELS:
+            self.kind_combo.addItem(label, kind)
+        self.entry_combo = QComboBox()
+        form.addRow("Tipo:", self.kind_combo)
+        form.addRow("Lista de:", self.entry_combo)
+        self.kind_combo.currentIndexChanged.connect(self._fill_entries)
+        self._fill_entries()
         root.addWidget(panel)
         root.addStretch(1)
 
@@ -48,8 +52,19 @@ class AddPublicTvListDialog(QDialog):
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
 
-    def selected_country_code(self) -> str:
-        return self.country_combo.currentData()
+    def _fill_entries(self) -> None:
+        kind = self.kind_combo.currentData()
+        self.entry_combo.clear()
+        for key, label in public_sources.entries_for(kind):
+            self.entry_combo.addItem(label, key)
+        if kind == public_sources.KIND_COUNTRY:
+            idx = self.entry_combo.findData("ES")
+            self.entry_combo.setCurrentIndex(max(idx, 0))
 
-    def selected_country_name(self) -> str:
-        return self.country_combo.currentText()
+    def selected_source_url(self) -> str | None:
+        return public_sources.source_url(
+            self.kind_combo.currentData(), self.entry_combo.currentData()
+        )
+
+    def selected_source_name(self) -> str:
+        return self.entry_combo.currentText()

@@ -4,6 +4,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/).
 
 ## [Sin publicar]
 
+## [10.4.0]
+
+### Added
+- «Añadir lista pública de TV…» permite elegir también categoría, idioma o región (catálogo curado de iptv-org).
+
+### Security
+- La importación de listas M3U descarta los canales con direcciones no reproducibles (`file:`, `javascript:`, rutas UNC).
+
 ## [10.3.0]
 
 ### Added

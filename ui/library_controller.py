@@ -21,6 +21,7 @@ from core import channels as tv_channels
 from core import favorites as fav_store
 from core.playlist_export import export_m3u
 from core import radio as radio_stations
+from core.net_safety import is_playable_stream_url
 from ui.dialogs import AddEntryDialog, AddPublicTvListDialog, ExportPlaylistDialog, ImportPlaylistDialog, ManageChannelsDialog, M3UEditorDialog
 from ui.fetch_worker import FetchWorker
 from ui.toast import show_toast
@@ -342,18 +343,20 @@ class LibraryController:
         lista M3U (_fetch_and_parse_playlist / _on_playlist_fetched, sin
         duplicar código de descarga ni de parseo) pero sin que el usuario
         tenga que encontrar ni pegar ninguna URL -- el origen se calcula
-        con tv_channels.playlist_url_for(código_país) a partir de lo que
+        con el catálogo curado (core.public_sources) a partir de lo que
         elija en AddPublicTvListDialog.
         """
         win = self.win
         dialog = AddPublicTvListDialog(win)
         if dialog.exec() != QDialog.Accepted:
             return
-        country_code = dialog.selected_country_code()
-        country_name = dialog.selected_country_name()
-        source = tv_channels.playlist_url_for(country_code)
+        source = dialog.selected_source_url()
+        if not source:
+            return
 
-        win.statusBar().showMessage(f"Añadiendo lista pública de {country_name}…")
+        win.statusBar().showMessage(
+            f"Añadiendo lista pública de {dialog.selected_source_name()}…"
+        )
         worker = FetchWorker(self._fetch_and_parse_playlist, source)
         worker.done.connect(lambda parsed: self._on_playlist_fetched(parsed, "tv"))
         win._import_worker = worker
@@ -391,6 +394,16 @@ class LibraryController:
             QMessageBox.warning(
                 win, "Lista vacía",
                 "No se encontraron canales en formato M3U válido en ese origen."
+            )
+            return
+
+        # Las listas de terceros pueden traer esquemas que el reproductor no
+        # debe abrir (file:, javascript:, rutas UNC...): se descartan aquí.
+        parsed = [ch for ch in parsed if is_playable_stream_url(ch.url)]
+        if not parsed:
+            QMessageBox.warning(
+                win, "Lista vacía",
+                "La lista no contiene ningún canal con una dirección reproducible."
             )
             return
 

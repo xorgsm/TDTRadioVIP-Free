@@ -19,13 +19,26 @@ def _app():
 def test_dialog_defaults_to_spain_and_exposes_selection():
     _app()
     dialog = AddPublicTvListDialog()
-    assert dialog.selected_country_code() == "ES"
-    assert dialog.selected_country_name()
+    assert dialog.selected_source_url() == tv_channels.playlist_url_for("ES")
+    assert dialog.selected_source_name()
 
-    idx = dialog.country_combo.findData("FR")
+    idx = dialog.entry_combo.findData("FR")
     assert idx >= 0
-    dialog.country_combo.setCurrentIndex(idx)
-    assert dialog.selected_country_code() == "FR"
+    dialog.entry_combo.setCurrentIndex(idx)
+    assert dialog.selected_source_url() == tv_channels.playlist_url_for("FR")
+
+
+def test_dialog_switches_between_curated_kinds():
+    _app()
+    dialog = AddPublicTvListDialog()
+    dialog.kind_combo.setCurrentIndex(dialog.kind_combo.findData("category"))
+    dialog.entry_combo.setCurrentIndex(dialog.entry_combo.findData("news"))
+    assert dialog.selected_source_url() == "https://iptv-org.github.io/iptv/categories/news.m3u"
+
+    dialog.kind_combo.setCurrentIndex(dialog.kind_combo.findData("language"))
+    assert dialog.entry_combo.findData("news") == -1
+    dialog.entry_combo.setCurrentIndex(dialog.entry_combo.findData("spa"))
+    assert dialog.selected_source_url() == "https://iptv-org.github.io/iptv/languages/spa.m3u"
 
 
 def test_open_add_public_tv_list_dialog_fetches_playlist_url_for_chosen_country(monkeypatch):
@@ -46,10 +59,10 @@ def test_open_add_public_tv_list_dialog_fetches_playlist_url_for_chosen_country(
         def exec(self):
             return QDialog.Accepted
 
-        def selected_country_code(self):
-            return "FR"
+        def selected_source_url(self):
+            return tv_channels.playlist_url_for("FR")
 
-        def selected_country_name(self):
+        def selected_source_name(self):
             return "Francia"
 
     monkeypatch.setattr("ui.library_controller.AddPublicTvListDialog", _FakeDialog)
@@ -77,3 +90,23 @@ def test_open_add_public_tv_list_dialog_fetches_playlist_url_for_chosen_country(
     assert fn is LibraryController._fetch_and_parse_playlist
     assert args == (tv_channels.playlist_url_for("FR"),)
     assert win._import_worker is not None
+
+
+def test_imported_channels_with_unplayable_schemes_are_dropped(monkeypatch):
+    """Una lista de terceros no puede colar file:/javascript: en el catálogo."""
+    _app()
+    warnings = []
+    monkeypatch.setattr("ui.library_controller.QMessageBox.warning", lambda *a, **k: warnings.append(a))
+
+    win = SimpleNamespace(
+        _is_closing=False, tv_channels_data=[], radio_stations_data=[],
+        statusBar=lambda: SimpleNamespace(showMessage=lambda *a, **k: None),
+    )
+    controller = LibraryController(win)
+    parsed = [
+        tv_channels.Channel(name="Mala 1", url="file:///C:/Windows/win.ini"),
+        tv_channels.Channel(name="Mala 2", url="javascript:alert(1)"),
+    ]
+    controller._on_playlist_fetched(parsed, "tv")
+
+    assert warnings and win.tv_channels_data == []
